@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Version="2" Name="Dash8Q400Project" FolderName="Packages" MetadataFolderName="PackagesMetadata">
+  <OutputDirectory>W:\Projects\AAAviation\dash8Q400build</OutputDirectory>
+  <TemporaryOutputDirectory>W:\Projects\AAAviation\dash8Q400build\_PackageInt</TemporaryOutputDirectory>
+  <Packages>
+    <Package>PackageDefinitions\beyondskyblue-dash8q400-2024.xml</Package>
+  </Packages>
+</Project>

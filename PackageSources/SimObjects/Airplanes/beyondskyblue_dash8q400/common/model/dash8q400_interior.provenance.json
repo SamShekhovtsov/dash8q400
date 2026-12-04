@@ -1,0 +1,92 @@
+{
+  "source": "W:\\Projects\\AAAviation\\Dash8Q400source\\SimObjects\\Airplanes\\mjc8q400\\model\\mjc_q400_int.MDL",
+  "sourceSha256": "495C90423030B8D2246E3503FDACFCB873E498D22B846E48F45BB9096B3C5409",
+  "target": "MSFS2024 SDK sources",
+  "geometryOnly": false,
+  "staticPose": true,
+  "modelDef": "W:/FlightSimulation/P3D_sdk/v5/Modeling/3ds Max/bin/modeldef.xml",
+  "modelDefSha256": "1FC35DC2051E4D1CCEA3665166571962C124F8138C0A46ABF1632CAD2258DBB2",
+  "writerAssemblySha256": "94278A97511083A85E173DE95C57FB77417DF95696A3FBC5F185C2FAA94BF985",
+  "files": [
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\model\\dash8q400_interior.bin",
+      "sha256": "EC0EBB62062AB568B45CBF7E441232DB9D93D1B12C7D940599537FF047882357"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\model\\dash8q400_interior.gltf",
+      "sha256": "03579A80E22E211E9ABB7FFBDDA6765F64015952601327CCEEE2A1F9F1E6A0BB"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\model\\dash8q400_interior.xml",
+      "sha256": "34715F88ADE0198D3044C11B5130CB29D8BCF40DC7B8DF1318DE7E41C1E86476"
+    }
+  ],
+  "textures": [
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\prop_disk.bmp.png",
+      "sha256": "D8C8A706956E129F6235C449DDB3FECB50840663062B102D8E02369A3FD8C2DC"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\prop_slow.bmp.png",
+      "sha256": "D8C8A706956E129F6235C449DDB3FECB50840663062B102D8E02369A3FD8C2DC"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400_gpu.bmp.png",
+      "sha256": "0EC87F809CA0FDF3A0DD4D3F24CB5076D43ECB1D3CEDAB8176035E8E5DC37DEF"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400_ice.bmp.png",
+      "sha256": "B427BC133AC45F6EB53A9708D230A17705FB954760923473D09DA84AC1D4006A"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400ext1_light.bmp.png",
+      "sha256": "9F7CFC2AB34AD747608349CEB4004EE9391226EBC1EB707B4D374B9CB23B8D5B"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400ext1.bmp.png",
+      "sha256": "42CC74DFF482632A0F7F29CBD4E1A631577EA41B2F05D6740702C92E40D65EBF"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400ext2_night.bmp.png",
+      "sha256": "40AFBCE3B40AD04B3311BB6A315BC654C7577DBC739C3FB2F4635AD72A0123A1"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400ext2.bmp.png",
+      "sha256": "7F6627253CD991B643C04748CA39A6403BB52490CDBAD64B45738C7BFFFAC3E5"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400glass.bmp.png",
+      "sha256": "D2BD38C05898B99E65CE5FCAE218A933CDC2264B383A1680C89F21CFE293F042"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400lights_ns.bmp.png",
+      "sha256": "FF1AE603905DDEEA523C587CF79DF8893709F1BACFF2F4742EB0D48B7793855D"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400lights.bmp.png",
+      "sha256": "73EA9EEC36315445DA85983FFECCB505E72B991BED9D995A129DBA7D3B9B6E84"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400spec2.bmp.png",
+      "sha256": "39DF2383CF3AA001F15583D64C8C107B7044CA11003835EE06F6A599D20CA07B"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400vc1_night.bmp.png",
+      "sha256": "1A07C407272C321E729F2BC32A2EF517BE9A885B1C266D1C7173A0CC646C2F69"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\q400vc1.bmp.png",
+      "sha256": "E22685B626F2791EF8A8F6E5DA79AD004BD52C68FD6BBBA850D4332F146AC4A3"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\vcpanels_night.bmp.png",
+      "sha256": "4417B63842F3BBA36A2BF509D40C86246E6F92540A114BC2E50E894F499A2A9F"
+    },
+    {
+      "path": "W:\\Projects\\AAAviation\\dash8Q400\\PackageSources\\SimObjects\\Airplanes\\beyondskyblue_dash8q400\\common\\texture\\vcpanels.bmp.png",
+      "sha256": "1006C093450EABD0C2899CA0B7431FE5F7BFAE1E89402B11424B817EC897918A"
+    }
+  ],
+  "sdkCompiled": false,
+  "simulatorValidated": false
+}

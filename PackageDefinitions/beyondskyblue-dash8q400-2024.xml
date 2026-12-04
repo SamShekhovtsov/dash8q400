@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AssetPackage Version="0.1.0">
+  <ItemSettings>
+    <ContentType>AIRCRAFT</ContentType>
+    <Title>Dash 8 Q400 Development</Title>
+    <Manufacturer>Bombardier</Manufacturer>
+    <Creator>BeyondSkyBlue</Creator>
+  </ItemSettings>
+  <Flags><VisibleInStore>false</VisibleInStore><CanBeReferenced>false</CanBeReferenced></Flags>
+  <PackageOrderHint>SIMOBJECT</PackageOrderHint>
+  <AssetGroups>
+    <AssetGroup Name="Dash8Q400">
+      <Type>ModularSimObject</Type>
+      <Flags><FSXCompatibility>false</FSXCompatibility></Flags>
+      <AssetDir>PackageSources\SimObjects\Airplanes\beyondskyblue_dash8q400\</AssetDir>
+      <OutputDir>SimObjects\Airplanes\beyondskyblue_dash8q400\</OutputDir>
+    </AssetGroup>
+  </AssetGroups>
+</AssetPackage>

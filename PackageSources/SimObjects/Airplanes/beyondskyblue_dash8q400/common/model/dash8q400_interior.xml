@@ -1,0 +1,6 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<ModelInfo version="1.1" guid="{def98b05-8a30-43c8-854b-bed7838df833}">
+  <LODS>
+    <LOD minSize="0" ModelFile="dash8q400_interior.gltf" />
+  </LODS>
+</ModelInfo>
