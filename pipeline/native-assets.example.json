@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "packageName": "beyondskyblue-dash8q400-2024",
+  "assets": [],
+  "instructions": "Create native-assets.json only when native ports exist. Add source/compiled paths for flight-model, systems, gauges, behaviors, sound and efb. Paths are relative to PackageSources and the compiled package respectively. Empty categories fail the build. Gauge/EFB resources must be byte-identical after compilation."
+}

@@ -9,7 +9,10 @@ Source MDLs: `W:\Projects\AAAviation\Dash8Q400source\SimObjects\Airplanes\mjc8q4
 Authoring root: `W:\Projects\AAAviation\dash8Q400`.
 Build root: `W:\Projects\AAAviation\dash8Q400build`.
 The project output and SDK intermediate paths point only to that dedicated build root.
-No Saab queue, service, package, Community directory or simulator process is used.
+Continuous builds use the shared BeyondSkyBlue service and FIFO queue. The Q400
+profile uses MSFS2024 at `W:\FlightSimulation\MSFS24 SDK` and deploys only to
+`W:\msfs24_community\beyondskyblue-dash8q400-2024`. Its staging, SDK jobs and outputs
+remain under `dash8Q400build`; Saab packages and SDK output are not used.
 
 Run `tools/prepare-dash8q400.py` from the BeyondSkyBlue repository to create this project
 without overwriting existing authored files. Use the separate `BeyondSkyBlue.MdlToMsfs2024`
@@ -27,6 +30,10 @@ For source animation that contains shear, default conversion fails with its node
 track and frame. `--static-pose` exports the exact frame-zero authoring geometry,
 retains the original keys in node metadata and marks the glTF/provenance explicitly.
 Such output still requires an animation port; it is not an animated aircraft model.
+The continuous pipeline rejects static-pose exports. It regenerates source models
+from immutable original inputs and requires the reviewed native asset contract
+`pipeline/native-assets.json` before SDK compilation or deployment. See
+`docs/multi-aircraft-build-pipeline.md` in the BeyondSkyBlue exporter repository.
 
 Required next SDK gates: schema/glTF validation; native configuration and behavior binding;
 MSFS2024 SDK compilation; compiled package validation; simulator appearance and interaction
