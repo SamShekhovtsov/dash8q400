@@ -1,0 +1,125 @@
+"""Bind actual exporter clip names and durations to MSFS model behaviors."""
+import hashlib
+import json
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+rules = {}
+
+def bind(key, fraction, click=None, down=None):
+    rules[key] = (fraction, click, down)
+
+def switch(key, simvar, event):
+    bind(key, f'(A:{simvar}, Bool)', f'1 (>K:{event})')
+
+def axis(key, simvar, reverse=False):
+    bind(key, f'(A:{simvar}, Position) {"-0.5" if reverse else "0.5"} * 0.5 +')
+
+for i, side in enumerate(['LEFT', 'RIGHT'], 1):
+    axis('FC_AILERON_'+side, 'AILERON POSITION', i == 2)
+    axis('FC_ELEVATOR_'+side, 'ELEVATOR POSITION')
+    axis('FC_COLUMN_'+side, 'ELEVATOR POSITION')
+    axis('FC_PEDALS_'+side, 'RUDDER POSITION')
+    bind('FC_FLAPS_'+side, f'(A:TRAILING EDGE FLAPS {side} PERCENT, Percent Over 100)')
+    for suffix in ['I','O']:
+        bind('FC_SPOILER_'+side[0]+suffix, f'(A:SPOILERS {side} POSITION, Percent Over 100)')
+    bind('FC_GEAR_POS_'+side, f'(A:GEAR {side} POSITION, Percent Over 100)')
+    bind('FC_GEAR_DOOR_POS_'+side, f'(A:GEAR {side} POSITION, Percent Over 100) pi * sin')
+    bind('Q400_'+side+'_WHEEL', f'(A:{side} WHEEL ROTATION ANGLE, Radians) 6.283185 /')
+    bind(f'PROP_{side}_BLADES_ANGLE', f'(A:PROP BETA:{i}, Degrees) 14 + 94 /')
+    bind(f'PROP_{side}_DISK_VISUAL_ANGLE', f'(A:PROP ROTATION ANGLE:{i}, Radians) 6.283185 /')
+    bind(f'Q400_POWER_LEVER_{i}', f'(A:GENERAL ENG THROTTLE LEVER POSITION:{i}, Percent) 25 + 125 /',
+         f'1 (>K:THROTTLE{i}_INCR)', f'1 (>K:THROTTLE{i}_DECR)')
+    bind(f'Q400_COND_LEVER_{i}', f'(A:GENERAL ENG MIXTURE LEVER POSITION:{i}, Percent Over 100)',
+         f'1 (>K:MIXTURE{i}_INCR)', f'1 (>K:MIXTURE{i}_DECR)')
+    switch(f'OHD_DC_CNTRL_PNL_GEN{i}_SW', f'GENERAL ENG GENERATOR SWITCH:{i}', f'TOGGLE_ALTERNATOR{i}')
+    switch(f'OHD_AICE_PITOT_{i}_SW', 'PITOT HEAT', 'PITOT_HEAT_TOGGLE')
+    bind(f'GS_HDG{i}_KNOB_ANGLE','(A:AUTOPILOT HEADING LOCK DIR, Degrees) 360 /',
+         '1 (>K:HEADING_BUG_INC)','1 (>K:HEADING_BUG_DEC)')
+    bind(f'MAIN_INDX{i}_QNH_KNOB_ANGLE',f'(A:KOHLSMAN SETTING MB:{i}, Millibars) 20 % 20 /',
+         f'{i} (>K:KOHLSMAN_INC)',f'{i} (>K:KOHLSMAN_DEC)')
+
+axis('FC_RUDDER','RUDDER POSITION')
+axis('FC_NOSE_WHEEL_STEERING','RUDDER POSITION')
+bind('FC_GEAR_NOSE','(A:GEAR CENTER POSITION, Percent Over 100)')
+bind('FC_GEAR_DOOR_POS_NOSE','(A:GEAR CENTER POSITION, Percent Over 100) pi * sin')
+bind('Q400_FWD_WHEEL','(A:CENTER WHEEL ROTATION ANGLE, Radians) 6.283185 /')
+switch('MAIN_GEAR_HANDLE_POS','GEAR HANDLE POSITION','GEAR_TOGGLE')
+bind('Q400_FLAP_POS','(A:FLAPS HANDLE INDEX, Number) 4 /','1 (>K:FLAPS_INCR)','1 (>K:FLAPS_DECR)')
+switch('OHD_DC_CNTRL_PNL_MASTER_SW','ELECTRICAL MASTER BATTERY:1','TOGGLE_MASTER_BATTERY')
+for i, key in enumerate(['MAIN','AUX'],1):
+    bind('OHD_DC_CNTRL_PNL_'+key+'_SW',f'(A:ELECTRICAL MASTER BATTERY:{i}, Bool)',f'{i} (>K:TOGGLE_MASTER_BATTERY)')
+switch('OHD_EXT_LIGHTS_L_APPR_SW','LIGHT LANDING','LANDING_LIGHTS_TOGGLE')
+switch('OHD_EXT_LIGHTS_L_TAXI_SW','LIGHT TAXI','TOGGLE_TAXI_LIGHTS')
+switch('OHD_EXT_LT_POS_SW','LIGHT NAV','TOGGLE_NAV_LIGHTS')
+switch('OHD_EXT_LT_ACOL_SW','LIGHT BEACON','TOGGLE_BEACON_LIGHTS')
+bind('GS_ALTSEL_KNOB_ANGLE','(A:AUTOPILOT ALTITUDE LOCK VAR, Feet) 1000 % 1000 /',
+     '100 (>K:AP_ALT_VAR_INC)','100 (>K:AP_ALT_VAR_DEC)')
+bind('Q400_AP_DISENGAGE_KNOB','(A:AUTOPILOT MASTER, Bool) !','1 (>K:AP_MASTER_OFF)')
+bind('OHD_ENGSTART_SELECT_SW','(L:BSB_Q4_START, Number) 1 + 2 /',
+     '1 (>L:BSB_Q4_START, Number)','-1 (>L:BSB_Q4_START, Number)')
+bind('OHD_ENG_START_BUTTON','(A:GENERAL ENG STARTER:1, Bool) (A:GENERAL ENG STARTER:2, Bool) or',
+     '(A:ELECTRICAL MAIN BUS VOLTAGE:1, Volts) 18 > if{ '
+     '(L:BSB_Q4_START, Number) -1 == if{ 1 (>K:TOGGLE_STARTER1) } '
+     '(L:BSB_Q4_START, Number) 1 == if{ 1 (>K:TOGGLE_STARTER2) } }')
+for key in ['Q400_HUD','Q400_SIDE_TABLET','Q400_SIDE_RIGHT_TABLET','Q400_SUN_SHIELD_LEFT','Q400_SUN_SHIELD_RIGHT']:
+    bind(key,f'(L:BSB_{key}, Bool)',f'(L:BSB_{key}, Bool) ! (>L:BSB_{key}, Bool)')
+
+def apply(path):
+    data = json.loads(path.read_text(encoding='utf-8-sig'))
+    xml = path.with_suffix('.xml')
+    proof = path.with_suffix('.provenance.json')
+    record = json.loads(proof.read_text(encoding='utf-8-sig'))
+    source = next(item for item in record['files'] if Path(item['path']).resolve()==xml.resolve())
+    digest = lambda: hashlib.sha256(xml.read_bytes()).hexdigest().upper()
+    if digest()!=source['sha256']:
+        raise ValueError('Model XML changed after export')
+    model = ET.parse(xml)
+    root = model.getroot()
+    if root.find('Behaviors') is not None:
+        raise ValueError('Expected a freshly exported model')
+    behaviors = ET.SubElement(root,'Behaviors')
+    ET.SubElement(behaviors,'Include',ModelBehaviorFile=r'Asobo\Generic\Index.xml')
+    used = set()
+    for n, clip in enumerate(data['animations']):
+        name = clip['extras']['legacyAnimationNames'][0]
+        key = re.sub(r'_\d+$','',name.removeprefix('custom_anim_'))
+        if key not in rules:
+            continue
+        fraction, click, down = rules[key]
+        target = clip['channels'][-1]['target']['node']
+        node = data['nodes'][target]
+        length = round(data['accessors'][clip['samplers'][0]['input']]['max'][0]*clip['extras']['framesPerSecond'],3)
+        if length <= 0:
+            continue
+        comp = ET.SubElement(behaviors,'Component',ID=f'BSB_{key}_{n}',Node=node['name'])
+        template = ET.SubElement(comp,'UseTemplate',Name='ASOBO_GT_Anim_Code')
+        ET.SubElement(template,'ANIM_NAME').text = clip['name']
+        ET.SubElement(template,'ANIM_LENGTH').text = str(length)
+        ET.SubElement(template,'ANIM_CODE').text = f'{fraction} 0 max 1 min {length} *'
+        if click:
+            mouse = ET.SubElement(comp,'UseTemplate',Name='ASOBO_GT_MouseRect')
+            ET.SubElement(mouse,'NODE_ID').text = node['name']
+            ET.SubElement(mouse,'CURSOR').text = 'Hand'
+            ET.SubElement(mouse,'MOUSEFLAGS').text = 'LeftSingle+WheelUp+WheelDown+RightSingle' if down else 'LeftSingle'
+            ET.SubElement(mouse,'CALLBACKCODE').text = (
+                f'(M:Event) "WheelDown" scmp 0 == (M:Event) "RightSingle" scmp 0 == or if{{ {down} }} els{{ {click} }}'
+                if down else click)
+        used.add(key)
+    required = {'FC_FLAPS_LEFT','FC_AILERON_RIGHT','FC_GEAR_NOSE'}
+    required |= {'MAIN_GEAR_HANDLE_POS','OHD_ENG_START_BUTTON','Q400_POWER_LEVER_1'} if 'interior' in path.name else {'FC_RUDDER','FC_ELEVATOR_LEFT'}
+    if required-used:
+        raise ValueError(f'Missing critical animations {required-used}')
+    ET.indent(model)
+    model.write(xml, encoding='utf-8', xml_declaration=True)
+    record['unboundModelXmlSha256'] = source['sha256']
+    source['sha256'] = digest()
+    record['behaviorKeys'] = sorted(used)
+    proof.write_text(json.dumps(record,indent=2),encoding='utf-8')
+    print(path.name, len(used), 'control groups,',len(behaviors.findall('Component')), 'bound clips')
+
+if __name__ == '__main__':
+    folder = Path(__file__).resolve().parents[1]/'PackageSources/SimObjects/Airplanes/beyondskyblue_dash8q400/common/model'
+    for kind in ('exterior','interior'):
+        apply(folder/f'dash8q400_{kind}.gltf')
