@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "packageName": "beyondskyblue-dash8q400-2024",
+  "assets": [
+    {
+      "category": "flight-model",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/flight_model.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/flight_model.cfg"
+    },
+    {
+      "category": "flight-model",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/engines.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/engines.cfg"
+    },
+    {
+      "category": "systems",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/systems.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/systems.cfg"
+    },
+    {
+      "category": "systems",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/cameras.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/cameras.cfg"
+    },
+    {
+      "category": "gauges",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/panel/panel.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/panel/panel.cfg"
+    },
+    {
+      "category": "behaviors",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/model/dash8q400_exterior.xml",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/model/dash8q400_exterior.xml"
+    },
+    {
+      "category": "behaviors",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/model/dash8q400_interior.xml",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/model/dash8q400_interior.xml"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/sound.xml",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/sound.xml"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_core_1.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_core_1.wav"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_core_2.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_core_2.wav"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_prop_1.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_prop_1.wav"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_prop_2.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_prop_2.wav"
+    },
+    {
+      "category": "gauges",
+      "source": "html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"
+    },
+    {
+      "category": "gauges",
+      "source": "html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.html",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.html"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/efb_ui/efb_apps/Q400/Q400.js",
+      "compiled": "html_ui/efb_ui/efb_apps/Q400/Q400.js"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/efb_ui/efb_apps/Q400/icon.svg",
+      "compiled": "html_ui/efb_ui/efb_apps/Q400/icon.svg"
+    }
+  ]
+}
