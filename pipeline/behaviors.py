@@ -56,7 +56,7 @@ switch('OHD_EXT_LT_POS_SW','LIGHT NAV','TOGGLE_NAV_LIGHTS')
 switch('OHD_EXT_LT_ACOL_SW','LIGHT BEACON','TOGGLE_BEACON_LIGHTS')
 bind('GS_ALTSEL_KNOB_ANGLE','(A:AUTOPILOT ALTITUDE LOCK VAR, Feet) 1000 % 1000 /',
      '100 (>K:AP_ALT_VAR_INC)','100 (>K:AP_ALT_VAR_DEC)')
-bind('Q400_AP_DISENGAGE_KNOB','(A:AUTOPILOT MASTER, Bool) !','1 (>K:AP_MASTER_OFF)')
+bind('Q400_AP_DISENGAGE_KNOB','(A:AUTOPILOT MASTER, Bool) !','1 (>K:AUTOPILOT_OFF)')
 bind('OHD_ENGSTART_SELECT_SW','(L:BSB_Q4_START, Number) 1 + 2 /',
      '1 (>L:BSB_Q4_START, Number)','-1 (>L:BSB_Q4_START, Number)')
 bind('OHD_ENG_START_BUTTON','(A:GENERAL ENG STARTER:1, Bool) (A:GENERAL ENG STARTER:2, Bool) or',
@@ -104,7 +104,7 @@ def apply(path):
             ET.SubElement(mouse,'CURSOR').text = 'Hand'
             ET.SubElement(mouse,'MOUSEFLAGS').text = 'LeftSingle+WheelUp+WheelDown+RightSingle' if down else 'LeftSingle'
             ET.SubElement(mouse,'CALLBACKCODE').text = (
-                f'(M:Event) "WheelDown" scmp 0 == (M:Event) "RightSingle" scmp 0 == or if{{ {down} }} els{{ {click} }}'
+                f"(M:Event) 'WheelDown' scmp 0 == (M:Event) 'RightSingle' scmp 0 == or if{{ {down} }} els{{ {click} }}"
                 if down else click)
         used.add(key)
     required = {'FC_FLAPS_LEFT','FC_AILERON_RIGHT','FC_GEAR_NOSE'}
