@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='utf-8'?>
+<SoundInfo Version="1.0">
+  <SimVarSounds>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_01" FileName="q400_prop_1" Continuous="true" SimVar="PROP RPM" Units="RPM" Index="1" FullScaleDistance="10">
+      <Range LowerBound="1" />
+      <PitchCurve SimVar="PROP RPM" Units="RPM" Index="1">
+        <Point SimValue="0" Output="0.25" />
+        <Point SimValue="561.0" Output="0.55" />
+        <Point SimValue="1020" Output="1" />
+      </PitchCurve>
+      <VolumeCurve SimVar="PROP RPM" Units="RPM" Index="1">
+        <Point SimValue="0" Output="0" />
+        <Point SimValue="561.0" Output="18" />
+        <Point SimValue="1020" Output="65" />
+      </VolumeCurve>
+    </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_03" FileName="q400_core_1" Continuous="true" SimVar="TURB ENG N1" Units="PERCENT" Index="1" FullScaleDistance="10">
+      <Range LowerBound="1" />
+      <PitchCurve SimVar="TURB ENG N1" Units="PERCENT" Index="1">
+        <Point SimValue="0" Output="0.25" />
+        <Point SimValue="55.00000000000001" Output="0.55" />
+        <Point SimValue="100" Output="1" />
+      </PitchCurve>
+      <VolumeCurve SimVar="TURB ENG N1" Units="PERCENT" Index="1">
+        <Point SimValue="0" Output="0" />
+        <Point SimValue="55.00000000000001" Output="18" />
+        <Point SimValue="100" Output="35" />
+      </VolumeCurve>
+    </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_02" FileName="q400_prop_2" Continuous="true" SimVar="PROP RPM" Units="RPM" Index="2" FullScaleDistance="10">
+      <Range LowerBound="1" />
+      <PitchCurve SimVar="PROP RPM" Units="RPM" Index="2">
+        <Point SimValue="0" Output="0.25" />
+        <Point SimValue="561.0" Output="0.55" />
+        <Point SimValue="1020" Output="1" />
+      </PitchCurve>
+      <VolumeCurve SimVar="PROP RPM" Units="RPM" Index="2">
+        <Point SimValue="0" Output="0" />
+        <Point SimValue="561.0" Output="18" />
+        <Point SimValue="1020" Output="65" />
+      </VolumeCurve>
+    </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_04" FileName="q400_core_2" Continuous="true" SimVar="TURB ENG N1" Units="PERCENT" Index="2" FullScaleDistance="10">
+      <Range LowerBound="1" />
+      <PitchCurve SimVar="TURB ENG N1" Units="PERCENT" Index="2">
+        <Point SimValue="0" Output="0.25" />
+        <Point SimValue="55.00000000000001" Output="0.55" />
+        <Point SimValue="100" Output="1" />
+      </PitchCurve>
+      <VolumeCurve SimVar="TURB ENG N1" Units="PERCENT" Index="2">
+        <Point SimValue="0" Output="0" />
+        <Point SimValue="55.00000000000001" Output="18" />
+        <Point SimValue="100" Output="35" />
+      </VolumeCurve>
+    </Sound>
+  </SimVarSounds>
+</SoundInfo>
