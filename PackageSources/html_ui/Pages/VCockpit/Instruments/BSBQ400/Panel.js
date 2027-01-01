@@ -324,8 +324,8 @@ class Q400Route {
         // bridge an unambiguous adjacent fix while waiting for readback.
         const live=read("GPS WP NEXT ID","string"), prior=this.coupled?.active;
         if(Number.isInteger(prior) && live && this.legs[active]?.id!==live &&
-           this.legs[prior+1]?.id===live && this.legs.filter(l=>l.id===live).length===1 &&
-           active===prior) active=prior+1;
+           this.legs[active+1]?.id===live && this.legs.filter(l=>l.id===live).length===1 &&
+           (active===prior || active+1===prior)) active++;
         if(!Number.isInteger(active) || active<0) {
             const id=read("GPS WP NEXT ID","string");
             const candidates=this.legs.map((leg,i)=>leg.id===id?i:-1).filter(i=>i>=0);

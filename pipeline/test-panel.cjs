@@ -329,6 +329,10 @@ async function profileTests() {
     step(2200);
     assert.equal(r.coupled.steps.length,2);
     assert(commands.at(-1)<0);
+    // GPS has advanced but GET_FLIGHTPLAN can lag for several seconds.
+    vars["AUTOPILOT VERTICAL HOLD VAR"]=commands.at(-1);
+    step(2400); step(2700); step(3250);
+    assert.equal(r.coupled.steps.length,2);
     plan.activeWaypointIndex=1; await r.read();
     vars["GPS WP NEXT ID"]="C3";vars["INDICATED ALTITUDE"]=3500;
     step(3300);
@@ -339,3 +343,44 @@ async function profileTests() {
     console.log("Q400 VNAV sequence, clearance, level-off and reversal checks passed.");
 }
 profileTests().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Exercise the controller against a first-order VS response and delayed plan updates.
+// This fixture tests guidance logic only. It does not model aircraft aerodynamics.
+async function profileRun(gs,lag,climb) {
+ const plan={activeWaypointIndex:0,waypoints:["A1","B2","C3"].map((ident,i)=>({ident,cumulativeDistanceInFP:i*12}))};
+ const r=new Route(async()=>plan);
+ await r.read();
+ const heights=climb?[4000,6000,9000]:[6000,4000,2000];
+ heights.forEach((h,i)=>r.constraints.set(i,h));
+ const vars={"AUTOPILOT MASTER":1,"AUTOPILOT VERTICAL HOLD":1,"AUTOPILOT VERTICAL HOLD VAR":0,
+        "AUTOPILOT ALTITUDE LOCK VAR":heights[2],"GPS WP NEXT ID":"A1","GPS IS ACTIVE WAY POINT":1,
+        "GPS WP DISTANCE":12,"GPS GROUND SPEED":gs,"INDICATED ALTITUDE":climb?2000:9000};
+ const read=k=>vars[k]??0;
+ r.coupled={...r.clearance(r.guidance(read),read),last:0,next:0,signature:r.signature()};
+ let vs=0,i=0,errors=[],max=0;
+ for(let t=0;t<2000;t++) {
+   vars["GPS GROUND SPEED"]=gs+10*Math.sin(t/25);
+   r.path=r.guidance(read);
+   r.track(t*1000,read,(k,u,v)=>{max=Math.max(max,Math.abs(v));vars["AUTOPILOT VERTICAL HOLD VAR"]=v;});
+   if(!r.coupled)break;
+   vs+=(vars["AUTOPILOT VERTICAL HOLD VAR"]-vs)/lag;
+   vars["INDICATED ALTITUDE"]+=vs/60;
+   vars["GPS WP DISTANCE"]-=vars["GPS GROUND SPEED"]/3600;
+   if(vars["GPS WP DISTANCE"]<=0){
+     errors.push(Math.round(vars["INDICATED ALTITUDE"]-heights[i]));
+     i++;
+     vars["GPS WP NEXT ID"]=plan.waypoints[i]?.ident;
+     vars["GPS WP DISTANCE"]+=12;
+     plan.activeWaypointIndex=i;
+   }
+   if(t%5===0)await r.read();
+ }
+ assert.equal(errors.length,2);
+ assert(errors.every(e=>Math.abs(e)<75));
+ assert(max>0 && max<=2500);
+ assert.equal(r.sides[1].status,"CHECK ALT CAP");
+ assert(Math.abs(vars["INDICATED ALTITUDE"]-heights[2])<75);
+}
+(async()=>{for(const gs of [120,180,240])for(const lag of [2,5])for(const up of [false,true])await profileRun(gs,lag,up)
+ console.log("Q400 12 variable-speed VNAV profile simulations passed.");
+})().catch(e=>{console.error(e);process.exitCode=1;});
