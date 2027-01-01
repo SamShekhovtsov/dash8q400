@@ -98,7 +98,12 @@ async function routeTests() {
     const plan={waypoints:[{icao:orig},{icao:dest}]};
     const route=new Route(async(name,arg,n)=>{
         switch(name) {
-            case "GET_FLIGHTPLAN": return plan;
+            case "GET_FLIGHTPLAN":return plan;
+            case "SET_DEPARTURE_PROC_INDEX":plan.departureProcIndex=arg;return;
+            case "SET_DEPARTURE_RUNWAY_INDEX":plan.departureRunwayIndex=arg;return;
+            case "SET_ARRIVAL_PROC_INDEX":plan.arrivalProcIndex=arg;return;
+            case "SET_APPROACH_INDEX":plan.approachIndex=arg;return;
+            case "SET_APPROACH_TRANSITION_INDEX":plan.approachTransitionIndex=arg;return;
             case "SEARCH_BY_IDENT": return arg==="DUP"?["WCA    DUP","WUS    DUP"]:[orig,dest,fix];
             case "ADD_WAYPOINT": plan.waypoints.splice(n,0,{icao:arg});return;
             case "REMOVE_WAYPOINT": plan.waypoints.splice(arg,1);return;
@@ -123,8 +128,34 @@ async function routeTests() {
     await route.key(2,"EXEC");assert.equal(route.sides[2].status,"PLAN CHANGED");
     await keys(..."CYVR","TO","EXEC"); assert.equal(route.legs[1].icao,orig);
     await keys(..."KSEA","FROM","EXEC"); assert.equal(route.legs[0].icao,dest);
-    route.press(1,360,324); route.press(1,30,118);
+    route.press(1,360,294); route.press(1,30,118);
     assert.equal(route.sides[1].entry,"A");
-    console.log("Q400 FMS route editing checks passed.");
+    route.press(1,350,492);
+    const airport={departures:[{name:"DEP1",runwayTransitions:[{name:"16L"}]}],
+        arrivals:[{name:"ARR1"}],approaches:[{name:"ILS",transitions:[{name:"IAF"}]},{name:"RNAV"}]};
+    for(const ident of ["KSEA","CYVR"]) route.receiveAirport({...airport,icaoStruct:{ident}});
+    await keys("CLR","PROC","SID","SEL"); assert.equal(plan.departureProcIndex,undefined);
+    await keys("EXEC","RWY","SEL","EXEC");
+    assert.equal(plan.departureRunwayIndex,0);
+    await keys("STAR","SEL","EXEC"); assert.equal(plan.arrivalProcIndex,0);
+    await keys("APP","NEXT","SEL","EXEC"); assert.equal(plan.approachIndex,1);
+    await keys("APP","SEL","EXEC","TRANS","SEL","EXEC");
+    assert.equal(plan.approachTransitionIndex,0);
+    await keys("APP","DROP","EXEC"); assert.equal(plan.approachIndex,-1);
+    plan.activeWaypointIndex=0;
+    plan.waypoints[0].cumulativeDistanceInFP=0;
+    plan.waypoints[1].cumulativeDistanceInFP=8;
+    await keys("FPL","SYNC","VNAV",..."3000","ALT","EXEC");
+    const vars={"GPS IS ACTIVE WAY POINT":1,"GPS WP NEXT ID":"KSEA","INDICATED ALTITUDE":6000,
+        "GPS WP DISTANCE":2,"GPS GROUND SPEED":120};
+    const read=k=>vars[k];
+    const path=route.guidance(read);
+    assert.equal(path.nm,10); assert.equal(path.vs,-600); assert(Math.abs(path.tod-.58)<.02);
+    await keys("+");assert.equal(route.angle,3.1);
+    vars["GPS GROUND SPEED"]=0; assert.equal(route.guidance(read),null);
+    vars["GPS GROUND SPEED"]=120; vars["GPS WP NEXT ID"]="OTHER"; assert.equal(route.guidance(read),null);
+    await keys(..."26000","ALT");assert.equal(route.sides[1].status,"ALT 0-25000 FT");
+    plan.waypoints.reverse(); await keys("SYNC");assert.equal(route.constraints.size,0);
+    console.log("Q400 procedure, transition, route conflict and advisory VNAV checks passed.");
 }
 routeTests().catch(e=>{console.error(e);process.exitCode=1;});

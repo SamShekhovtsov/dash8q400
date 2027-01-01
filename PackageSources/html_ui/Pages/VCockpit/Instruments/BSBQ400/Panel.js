@@ -3,6 +3,10 @@ class Q400Route {
     constructor(call) {
         this.call=call;
         this.legs=[];
+        this.airports=new Map();
+        this.constraints=new Map();
+        this.angle=3;
+        this.plan={};
         this.sides=[null,...[1,2].map(()=>({index:0,entry:"",status:"",pending:null}))];
         this.busy=false;
         this.ready=false;
@@ -10,19 +14,97 @@ class Q400Route {
     async read() {
         const plan=await this.call("GET_FLIGHTPLAN");
         if(!plan || !Array.isArray(plan.waypoints)) throw Error("NO PLAN DATA");
-        this.legs=plan.waypoints.map(w=>({icao:w.icao||"",id:w.ident||String(w.icao||"").slice(7).trim()||"USER"}));
+        const previous=this.signature();
+        this.plan={...plan};
+        this.legs=plan.waypoints.map(w=>({along:w.cumulativeDistanceInFP,icao:w.icao||"",id:w.ident||String(w.icao||"").slice(7).trim()||"USER"}));
+        if(previous!==this.signature()) this.constraints.clear();
         this.active=plan.activeWaypointIndex;
         this.direct=!!plan.isDirectTo;
         this.ready=true;
         for(const s of this.sides.slice(1)) s.index=Math.min(s.index,Math.max(0,this.legs.length-1));
     }
-    signature() { return JSON.stringify(this.legs); }
+    signature() {
+        return JSON.stringify([this.legs, ...["departure","arrival","approach"].flatMap(k=>
+            ["ProcIndex","Index","RunwayIndex","EnRouteTransitionIndex","TransitionIndex"].map(a=>this.plan[k+a]))]);
+    }
+    async airport(icao) {
+        if(!icao || icao[0]!=="A") throw Error("NO AIRPORT");
+        const ident=icao.slice(7).trim();
+        if(this.airports.has(ident)) return this.airports.get(ident);
+        const request={__Type:"JS_ICAO",type:"A",region:icao.slice(1,3).trim(),airport:"",ident};
+        const accepted=await this.call("LOAD_AIRPORT_FROM_STRUCT",request,127);
+        if(accepted===false) throw Error("NO AIRPORT DATA");
+        for(let i=0;i<50;i++) {
+            if(this.airports.has(ident)) return this.airports.get(ident);
+            await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        throw Error("NAV DATA TIMEOUT");
+    }
+    receiveAirport(data) {
+        const ident=data?.icaoStruct?.ident||data?.icao?.slice(7).trim();
+        if(ident && Array.isArray(data.departures) && Array.isArray(data.arrivals) &&
+           Array.isArray(data.approaches)) this.airports.set(ident,data);
+    }
+    async procedure(s,key) {
+        if(["SID","STAR","APP"].includes(key)) {
+            const airport=await this.airport(this.legs[key==="SID"?0:this.legs.length-1]?.icao);
+            const [list,command,field]={
+                SID:[airport.departures,"SET_DEPARTURE_PROC_INDEX","departureProcIndex"],
+                STAR:[airport.arrivals,"SET_ARRIVAL_PROC_INDEX","arrivalProcIndex"],
+                APP:[airport.approaches,"SET_APPROACH_INDEX","approachIndex"]
+            }[key];
+            s.base={key,list,command,field,signature:this.signature()};
+            s.menu=s.base;
+        } else {
+            const base=s.base;
+            if(!base || base.signature!==this.signature()) throw Error("SELECT PROC");
+            const proc=base.list[this.plan[base.field]];
+            if(!proc) throw Error("EXEC PROC FIRST");
+            const rw=key==="RWY", app=base.key==="APP", dep=base.key==="SID";
+            if(app && rw) throw Error("RWY IN APP");
+            const list=rw?proc.runwayTransitions:app?proc.transitions:proc.enRouteTransitions;
+            const prefix=dep?"DEPARTURE":"ARRIVAL";
+            const command=app?"SET_APPROACH_TRANSITION_INDEX":"SET_"+prefix+(rw?"_RUNWAY_INDEX":"_ENROUTE_TRANSITION_INDEX");
+            const field=app?"approachTransitionIndex":(dep?"departure":"arrival")+(rw?"RunwayIndex":"EnRouteTransitionIndex");
+            s.menu={key,list:list||[],command,field,signature:this.signature()};
+        }
+        s.choice=0;
+        if(!s.menu.list.length) { s.menu=null; throw Error("NONE AVAILABLE"); }
+    }
+    procedureName(item) {
+        return item?.name||item?.runway||item?.legs?.[0]?.fixIcao?.slice(7).trim()||"UNNAMED";
+    }
+    guidance(read) {
+        const active=this.active;
+        if(!this.ready || this.direct || !Number.isInteger(active) || !this.legs[active] ||
+           !read("GPS IS ACTIVE WAY POINT","bool") ||
+           read("GPS WP NEXT ID","string")!==this.legs[active].id) return null;
+        const gs=read("GPS GROUND SPEED","knots"), alt=read("INDICATED ALTITUDE","feet");
+        if(gs<30 || !Number.isFinite(alt)) return null;
+        let nm=read("GPS WP DISTANCE","nautical miles");
+        for(let j=active;j<this.legs.length;j++) {
+            const leg=this.legs[j];
+            if(j>active) {
+                const prev=this.legs[j-1];
+                if(!Number.isFinite(leg.along)||!Number.isFinite(prev.along)||leg.along<=prev.along) return null;
+                nm+=leg.along-prev.along;
+            }
+            const target=this.constraints.get(j);
+            if(target===undefined) continue;
+            if(!Number.isFinite(nm)||nm<.05) return null;
+            const delta=alt-target, slope=6076.12*Math.tan(this.angle*Math.PI/180);
+            return {id:leg.id,target,nm,vs:Math.round(-delta*gs/60/nm),
+                tod:delta>0?nm-delta/slope:null, deviation:Math.round(delta-nm*slope)};
+        }
+        return null;
+    }
     async key(side,key) {
         if(this.busy) return;
         const s=this.sides[side];
         s.status="";
         if(key==="CLR") { s.pending=null; s.entry=""; return; }
         if(s.pending && key!=="EXEC") { s.status="EXEC OR CLR"; return; }
+        if(["PROC","VNAV","FPL"].includes(key)) { s.view=key; s.menu=null; return; }
         if(key==="UP" || key==="DN") {
             s.index=Math.max(0,Math.min(this.legs.length-1,s.index+(key==="UP"?-1:1)));
             return;
@@ -39,18 +121,52 @@ class Q400Route {
                 await this.read();
                 s.pending=null;
                 if(this.signature()!==p.before) throw Error("PLAN CHANGED");
+                if(p.local) {
+                    if(p.target===null) this.constraints.delete(p.n);
+                    else this.constraints.set(p.n,p.target);
+                    s.entry=""; s.status="LOCAL VNAV"; return;
+                }
                 this.ready=false;
                 await this.call(p.command,...p.args);
                 await this.read();
                 const confirmed=p.check(this.legs);
                 s.status=confirmed?"ACCEPTED":"CHECK PLAN";
-                if(confirmed) s.entry="";
+                if(confirmed) {
+                    s.entry="";
+                    if(s.base && s.menu===s.base) s.base.signature=this.signature();
+                    s.menu=null;
+                }
                 return;
             }
             const n=s.index, total=this.legs.length, leg=this.legs[n];
             const stage=(command,args,check,label)=>{
                 s.pending={command,args,check,label,before:this.signature()};
             };
+            if(["SID","STAR","APP","RWY","TRANS"].includes(key)) return await this.procedure(s,key);
+            if(["PREV","NEXT"].includes(key) && s.menu) {
+                const count=s.menu.list.length;
+                s.choice=(s.choice+(key==="NEXT"?1:-1)+count)%count;
+                return;
+            }
+            if(key==="SEL" || key==="DROP") {
+                const menu=s.menu;
+                if(!menu || menu.signature!==this.signature()) throw Error("SELECT PROC");
+                const idx=key==="DROP"?-1:s.choice;
+                const label=idx<0?"REMOVE "+menu.key:this.procedureName(menu.list[idx]);
+                stage(menu.command,[idx],()=>this.plan[menu.field]===idx,label);
+                return;
+            }
+            if(key==="ALT" || key==="UNSET") {
+                if(!leg) throw Error("NO WAYPOINT");
+                if(key==="ALT" && (!/^\d{1,5}$/.test(s.entry)||Number(s.entry)>25000)) throw Error("ALT 0-25000 FT");
+                const target=key==="ALT"?Number(s.entry):null;
+                s.pending={local:true,n,target,label:leg.id+" "+(target===null?"REMOVE":target+" FT"),before:this.signature()};
+                return;
+            }
+            if(key==="+" || key==="-") {
+                this.angle=Math.max(2,Math.min(40,Math.round(this.angle*10)+(key==="+"?1:-1))/10);
+                return;
+            }
             if(key==="DEL") {
                 if(!leg || n===0 || n===total-1) throw Error("ENROUTE ONLY");
                 stage("REMOVE_WAYPOINT",[n,true],legs=>legs.length===total-1,"DEL "+leg.id);
@@ -84,13 +200,16 @@ class Q400Route {
         } finally { this.busy=false; }
     }
     layout(side) {
-        return this.sides[side].keyboard?
+        const s=this.sides[side];
+        if(!s.keyboard && s.view==="PROC") return [["SID","STAR","APP","RWY"],["PREV","NEXT","TRANS","SEL"],["FPL","DROP","CLR","EXEC"]];
+        if(!s.keyboard && s.view==="VNAV") return [["UP","DN","TYPE","ALT"],["-","+","UNSET","FPL"],["SYNC","CLR","EXEC"]];
+        return s.keyboard?
             ["ABCDEF","GHIJKL","MNOPQR","STUVWX","YZ0123","456789"].map(row=>row.split("")).concat([["BS","CLR","DONE"]]):
-            [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","CLR","EXEC"]];
+            [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","PROC","VNAV"],["CLR","EXEC"]];
     }
     press(side,x,y) {
         const rows=this.layout(side), s=this.sides[side];
-        const top=s.keyboard?100:300;
+        const top=s.keyboard?100:s.view==="PROC"||s.view==="VNAV"?300:270;
         if(y<top) return;
         const row=rows[Math.floor((y-top)*rows.length/(510-top))];
         const key=row?.[Math.floor(x*row.length/400)];
@@ -99,16 +218,32 @@ class Q400Route {
     }
     draw(side,text,line,cyan,green,amber) {
         const s=this.sides[side];
-        text("FPL "+side,200,40,32);
+        text((s.view||"FPL")+" "+side,200,40,32);
         text(this.busy?"WAIT":s.status||s.pending?.label||s.entry||"-----",200,88,31,s.pending||s.status?amber:cyan);
-        if(!s.keyboard) {
+        if(!s.keyboard && s.view==="PROC") {
+            if(s.menu) {
+                text(s.menu.key+" "+(s.choice+1)+"/"+s.menu.list.length,200,155,30);
+                text(this.procedureName(s.menu.list[s.choice]).slice(0,18),200,215,31,green);
+            } else {
+                text("SELECT PROCEDURE",200,150,30,cyan);
+                text("THEN RWY / TRANS",200,212,28);
+            }
+        } else if(!s.keyboard && s.view==="VNAV") {
+            const g=this.path;
+            text((this.legs[s.index]?.id||"---")+" "+(this.constraints.get(s.index)??"---")+" FT",200,132,31,green);
+            text("ADV "+this.angle.toFixed(1)+"° "+(g?g.id:"NO PATH"),200,177,28,cyan);
+            if(g) {
+                text("REQ "+g.vs+" FPM",200,222,30);
+                text(g.tod===null?"CLIMB":g.tod>0?"TOD "+g.tod.toFixed(1)+" NM":"DEV "+g.deviation+" FT",200,266,29,cyan);
+            }
+        } else if(!s.keyboard) {
             if(!this.legs.length) text(this.ready?"EMPTY PLAN":"PRESS SYNC",200,205,31,cyan);
             for(let k=-1;k<=1;k++) {
                 const j=s.index+k, leg=this.legs[j];
-                if(leg) text((k===0?"> ":"  ")+(j+1)+" "+leg.id+(j===this.active?" ACT":""),200,204+58*k,31,k? "white":green);
+                if(leg) text((k===0?"> ":"  ")+(j+1)+" "+leg.id+(j===this.active?" ACT":""),200,181+52*k,31,k? "white":green);
             }
         }
-        const rows=this.layout(side), top=s.keyboard?100:300;
+        const rows=this.layout(side), top=s.keyboard?100:s.view==="PROC"||s.view==="VNAV"?300:270;
         rows.forEach((row,i)=>{
             const h=(510-top)/rows.length, y=top+i*h;
             line(0,y,400,y,cyan);
@@ -168,6 +303,7 @@ class BSBQ400Panel extends BaseInstrument {
             ]));
             if(typeof RegisterViewListener==="function") {
                 this.facilities=RegisterViewListener("JS_LISTENER_FACILITY");
+                this.facilities.on("SendAirport",data=>this.route.receiveAirport(data));
                 this.plans=RegisterViewListener("JS_LISTENER_FLIGHTPLAN",()=>this.route.key(1,"SYNC"));
             }
         }
@@ -435,6 +571,14 @@ class BSBQ400Panel extends BaseInstrument {
                 screen(843,589,178,178,()=>pfd(3));
         }
         const route=this.route;
+        if(route) {
+            route.path=route.guidance(read);
+            if(route.constraints.size && !route.busy && now>=(this.nextSync||0)) {
+                this.nextSync=now+5000;
+                route.busy=true;
+                route.read().catch(()=>{route.ready=false;}).finally(()=>{route.busy=false;});
+            }
+        }
         function fms(i) {
             const field=(label,value,x,y)=>{
                 text(label,x,y,25,cyan); text(value,x,y+42,34,green);
