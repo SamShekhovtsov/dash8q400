@@ -3,6 +3,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
+const events=[];
 let Panel, now = 0, labels = [];
 const sim = new Map([
     ["ELECTRICAL MAIN BUS VOLTAGE:1",28],["ELECTRICAL MAIN BUS VOLTAGE:2",28],
@@ -18,7 +19,7 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     BaseInstrument: class {Update() {}},
     performance: {now:()=>now},
     registerInstrument: (_,cls)=>Panel=cls,
-    SimVar: {GetSimVarValue:key=>sim.get(key) ?? 0}
+    SimVar: {SetSimVarValue:key=>events.push(key),GetSimVarValue:key=>sim.get(key) ?? 0}
 });
 function check(index,expected,absent=[]) {
     const p=new Panel();
@@ -54,4 +55,14 @@ sim.set("STALL WARNING",1);
 check(1,["ELECTRICAL","12350","STALL"],["12340","1013 HPA"]);
 sim.set("GPS IS ACTIVE WAY POINT",0);
 check(3,["NO ACTIVE LEG","NAV 2"],["FIX","NAV 1"]);
+const control=new Panel();
+control.urlConfig={index:3};
+control.input(845,610,0); // left bus is off
+control.input(672,610,-1);
+control.input(745,655,1);
+control.input(780,610,0);
+control.input(721,744,0); // audio row, no swap
+control.urlConfig.index=2;
+control.input(174,209,0);
+assert.deepEqual(events,["K:COM_RADIO_FRACT_INC","K:NAV2_RADIO_WHOLE_DEC","K:COM2_RADIO_SWAP","K:AP_MASTER"]);
 console.log("Q400 display, split bus, route, alert and power cycle checks passed.");

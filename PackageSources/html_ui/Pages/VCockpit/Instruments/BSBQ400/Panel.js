@@ -1,9 +1,46 @@
 class BSBQ400Panel extends BaseInstrument {
     get templateID() { return "BSBQ400Panel"; }
+    get guidanceKeys() {
+        return [
+            ["AP","MASTER",174,209,"AP_MASTER"],["YD","YAW DAMPER",242,208,"YAW_DAMPER_TOGGLE"],
+            ["HDG","HEADING LOCK",309,209,"AP_HDG_HOLD"],["NAV","NAV1 LOCK",267,289,"AP_NAV1_HOLD"],
+            ["ALT","ALTITUDE LOCK",231,366,"AP_ALT_HOLD"],["VS","VERTICAL HOLD",299,368,"AP_VS_HOLD"]
+        ];
+    }
+    input(x,y,wheel) {
+        const powered=i=>SimVar.GetSimVarValue("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18;
+        const send=k=>SimVar.SetSimVarValue("K:"+k,"number",1);
+        const sheet=Number(this.urlConfig.index);
+        if(sheet===2 && !wheel && (powered(1)||powered(2))) {
+            for(const [,,cx,cy,event] of this.guidanceKeys)
+                if(Math.abs(x-cx)<30 && Math.abs(y-cy)<35) return send(event);
+        }
+        if(sheet!==3 || y<593 || y>=695) return;
+        for(const [side,left] of [[1,821],[2,620]]) {
+            if(!powered(side) || x<left || x>=left+200) continue;
+            const i=x-left<100?1:2;
+            const com=y<644;
+            const prefix=com?(i===1?"COM":"COM2"):"NAV"+i;
+            if(!wheel) return send(com?(i===1?"COM_STBY_RADIO_SWAP":"COM2_RADIO_SWAP"):prefix+"_RADIO_SWAP");
+            const part=(x-left)%100<50?"WHOLE":"FRACT";
+            return send(prefix+"_RADIO_"+part+(wheel<0?"_INC":"_DEC"));
+        }
+    }
     connectedCallback() {
         super.connectedCallback();
         this.ctx = this.querySelector("canvas").getContext("2d");
         this.last = -Infinity;
+        const canvas=this.ctx.canvas;
+        if(!this.handleInput) {
+            this.handleInput=event=>{
+                const rect=canvas.getBoundingClientRect();
+                if(!rect.width || !rect.height) return;
+                this.input((event.clientX-rect.left)*1024/rect.width,
+                    (event.clientY-rect.top)*1024/rect.height,event.deltaY||0);
+            };
+            canvas.addEventListener("click",this.handleInput);
+            canvas.addEventListener("wheel",this.handleInput);
+        }
     }
     Update() {
         super.Update();
@@ -150,7 +187,7 @@ class BSBQ400Panel extends BaseInstrument {
             text("GS "+round(read("GPS GROUND SPEED","knots")),48,467,16);
         }
         function mfd(i) {
-            const range=[20,40,80,160,320,5,10][local("RANGE"+i)];
+            const range=[5,10,20,40,80,160,320][local("RANGE"+i)];
             if(local("SYS"+i)) {
                 text("ELECTRICAL",200,32,22,cyan);
                 for(const e of [1,2]) {
@@ -290,13 +327,8 @@ class BSBQ400Panel extends BaseInstrument {
             text("ATC",300,427,24);
             text(String(round(read("TRANSPONDER CODE:1"))).padStart(4,"0"),300,479,35,green);
         }
-        function guidance() {
-            // Glareshield switch faces on the second atlas, in texture pixels.
-            for(const [label,key,x,y] of [
-                ["AP","MASTER",174,209],["YD","YAW DAMPER",242,208],
-                ["HDG","HEADING LOCK",309,209],["NAV","NAV1 LOCK",267,289],
-                ["ALT","ALTITUDE LOCK",231,366],["VS","VERTICAL HOLD",299,368]
-            ]) {
+        const guidance=()=>{
+            for(const [label,key,x,y] of this.guidanceKeys) {
                 text(label,x,y+7,21);
                 if(read("AUTOPILOT "+key,"bool")) box(x-19,y-25,38,6,green);
             }

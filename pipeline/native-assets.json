@@ -23,6 +23,11 @@
       "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/cameras.cfg"
     },
     {
+      "category": "systems",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/cockpit.cfg",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/config/cockpit.cfg"
+    },
+    {
       "category": "gauges",
       "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/panel/panel.cfg",
       "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/panel/panel.cfg"

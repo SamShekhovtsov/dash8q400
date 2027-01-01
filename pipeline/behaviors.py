@@ -66,6 +66,42 @@ bind('OHD_ENG_START_BUTTON','(A:GENERAL ENG STARTER:1, Bool) (A:GENERAL ENG STAR
 for key in ['Q400_HUD','Q400_SIDE_TABLET','Q400_SIDE_RIGHT_TABLET','Q400_SUN_SHIELD_LEFT','Q400_SUN_SHIELD_RIGHT']:
     bind(key,f'(L:BSB_{key}, Bool)',f'(L:BSB_{key}, Bool) ! (>L:BSB_{key}, Bool)')
 
+def selector(key, name, limit, step=1):
+    var = f'L:BSB_Q4_{name}, Number'
+    bind(key, f'({var}) {limit} /',
+         f'({var}) {step} + {limit} min (>{var})',
+         f'({var}) {step} - 0 max (>{var})')
+
+def toggle(key, name):
+    var = f'L:BSB_Q4_{name}, Bool'
+    bind(key, f'({var})', f'({var}) ! (>{var})')
+
+for i, seat in enumerate(['CPT','FO'], 1):
+    selector(f'MAIN_INDX{i}_DH_KNOB_ANGLE', f'DH{i}', 2500, 10)
+    selector(f'MAIN_INDX{i}_SPDBUG_KNOB_ANGLE', f'SPEED{i}', 300)
+    selector(f'PED_{seat}_RANGE_KNOB', f'RANGE{i}', 6)
+    for display in ['PFD','MFD']:
+        selector(f'PED_{seat}_{display}_BRT_KNOB', f'{display}{i}', 10)
+    toggle('PED_MFD1_MODE' if i==1 else 'PFD_MFD2_MODE', f'SYS{i}')
+    toggle(f'GS_CLK{i}_SELECTOR_POS', f'TIME{i}')
+    bind(f'GS_CLK{i}_ARROW_POS', '(E:ZULU TIME, Seconds) 60 % 60 /')
+    bind(f'PED_{seat}_NAV_SRC_LFT_KNOB', f'(A:NAV OBS:{i}, Degrees) 360 /',
+         f'1 (>K:VOR{i}_OBI_INC)', f'1 (>K:VOR{i}_OBI_DEC)')
+    switch(f'PED_{seat}_NAV_SRC_RGT_KNOB', 'GPS DRIVES NAV1', 'TOGGLE_GPS_DRIVES_NAV1')
+    com = 'COM' if i==1 else 'COM2'
+    bind(f'RADIO{i}_CENTRAL_KNOB', f'(A:COM STANDBY FREQUENCY:{i}, MHz) 1 %',
+         f'1 (>K:{com}_RADIO_FRACT_INC)', f'1 (>K:{com}_RADIO_FRACT_DEC)')
+    for receiver in (1,2):
+        for label, radio in [('VHF','COM'),('VOR','NAV')]:
+            prefix = 'COM' if radio=='COM' and receiver==1 else f'{radio}{receiver}'
+            bind(f'RADIO{i}_{label}{receiver}_KNOB',
+                 f'(A:{radio} STANDBY FREQUENCY:{receiver}, MHz) 10 % 10 /',
+                 f'1 (>K:{prefix}_RADIO_WHOLE_INC)', f'1 (>K:{prefix}_RADIO_WHOLE_DEC)')
+
+selector('PED_ED_BRT','ED',10)
+bind('MAIN_STBY_QNH_KNOB_ANGLE', '(A:KOHLSMAN SETTING MB:3, Millibars) 20 % 20 /',
+     '3 (>K:KOHLSMAN_INC)', '3 (>K:KOHLSMAN_DEC)')
+
 def apply(path):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     xml = path.with_suffix('.xml')
@@ -109,6 +145,11 @@ def apply(path):
         used.add(key)
     required = {'FC_FLAPS_LEFT','FC_AILERON_RIGHT','FC_GEAR_NOSE'}
     required |= {'MAIN_GEAR_HANDLE_POS','OHD_ENG_START_BUTTON','Q400_POWER_LEVER_1'} if 'interior' in path.name else {'FC_RUDDER','FC_ELEVATOR_LEFT'}
+    if 'interior' in path.name:
+        required.update(['PED_MFD1_MODE','PFD_MFD2_MODE','PED_ED_BRT','MAIN_STBY_QNH_KNOB_ANGLE'])
+        for i in (1,2):
+            required.update([f'RADIO{i}_CENTRAL_KNOB',f'GS_CLK{i}_SELECTOR_POS',
+                             f'MAIN_INDX{i}_DH_KNOB_ANGLE',f'MAIN_INDX{i}_SPDBUG_KNOB_ANGLE'])
     if required-used:
         raise ValueError(f'Missing critical animations {required-used}')
     ET.indent(model)
