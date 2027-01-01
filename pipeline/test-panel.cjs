@@ -92,9 +92,13 @@ control.input(672,610,-1);
 control.input(745,655,1);
 control.input(780,610,0);
 control.input(721,744,0); // audio row, no swap
+control.input(630,750,0);
+control.input(690,781,0);
+control.input(690,781,-1);
+control.input(848,781,0); // bus 1 off
 control.urlConfig.index=2;
 control.input(174,209,0);
-assert.deepEqual(events,["K:COM_RADIO_FRACT_INC","K:NAV2_RADIO_WHOLE_DEC","K:COM2_RADIO_SWAP","K:AP_MASTER"]);
+assert.deepEqual(events,["K:COM_RADIO_FRACT_INC","K:NAV2_RADIO_WHOLE_DEC","K:COM2_RADIO_SWAP","K:COM1_RECEIVE_SELECT","K:COPILOT_TRANSMITTER_SET","K:COM2_VOLUME_INC","K:AP_MASTER"]);
 console.log("Q400 display, split bus, route, alert and power cycle checks passed.");
 async function routeTests() {
     const orig="A      CYVR",dest="A      KSEA",fix="WCA    YVR";
@@ -295,3 +299,43 @@ function radarTests() {
     console.log("Q400 radar binding, range, stale image and shutdown checks passed.");
 }
 radarTests();
+async function profileTests() {
+    const plan={activeWaypointIndex:0,waypoints:["A1","B2","C3"].map((ident,i)=>({ident,cumulativeDistanceInFP:i*10}))};
+    const r=new Route(async()=>plan);
+    await r.read();
+    const vars={"AUTOPILOT MASTER":1,"AUTOPILOT VERTICAL HOLD":1,"AUTOPILOT VERTICAL HOLD VAR":0,
+        "AUTOPILOT ALTITUDE LOCK VAR":2000,"GPS WP NEXT ID":"A1","GPS IS ACTIVE WAY POINT":1,
+        "GPS WP DISTANCE":9,"GPS GROUND SPEED":120,"INDICATED ALTITUDE":8000};
+    const read=k=>vars[k]??0,commands=[];
+    const step=t=>{
+        r.path=r.guidance(read);
+        r.track(t,read,(k,u,v)=>{commands.push(v);vars["AUTOPILOT VERTICAL HOLD VAR"]=v;});
+    };
+    r.constraints.set(0,5000);
+    r.constraints.set(1,6000);
+    r.constraints.set(2,2000);
+    assert.throws(()=>r.clearance(r.guidance(read),read),/ALT SEL/);
+    r.constraints.set(1,3500);
+    r.coupled={...r.clearance(r.guidance(read),read),last:0,next:0,signature:r.signature()};
+    step(1);
+    assert(commands[0]<0);
+    vars["GPS WP DISTANCE"]=.01;
+    vars["INDICATED ALTITUDE"]=5010;
+    step(1100);
+    assert.equal(commands.at(-1),0);
+    assert.equal(r.coupled.mode,"LVL");
+    vars["GPS WP NEXT ID"]="B2";
+    vars["GPS WP DISTANCE"]=4;
+    step(2200);
+    assert.equal(r.coupled.steps.length,2);
+    assert(commands.at(-1)<0);
+    plan.activeWaypointIndex=1; await r.read();
+    vars["GPS WP NEXT ID"]="C3";vars["INDICATED ALTITUDE"]=3500;
+    step(3300);
+    assert.equal(r.coupled.steps.length,1);
+    vars["AUTOPILOT ALTITUDE LOCK VAR"]=1800;
+    step(4400);
+    assert(!r.coupled);
+    console.log("Q400 VNAV sequence, clearance, level-off and reversal checks passed.");
+}
+profileTests().catch(e=>{console.error(e);process.exitCode=1;});

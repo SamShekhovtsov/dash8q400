@@ -246,7 +246,27 @@ class Q400Route {
         h.cue=Math.round((360+(h.phase==="IN"?bearing:h.phase==="OUT"?desired:
             heading+h.turn*Math.min(70,(360+(desired-heading)*h.turn)%360)))%360)%360;
     }
+    clearance(g,read) {
+        const selected=read("AUTOPILOT ALTITUDE LOCK VAR","feet");
+        let last=read("INDICATED ALTITUDE","feet");
+        const sign=Math.sign(last-g.target);
+        const steps=[];
+        // Require a continuous monotonic sequence ending at the pilot's
+        // selected altitude. Do not infer clearance through a reversal.
+        if(sign && Number.isFinite(selected)) {
+            for(let i=g.index;i<this.legs.length;i++) {
+                if(!this.constraints.has(i)) continue;
+                const target=this.constraints.get(i);
+                if((last-target)*sign<0 || (target-selected)*sign < -1) break;
+                steps.push({index:i,target});
+                if(Math.abs(target-selected)<=1) return {steps,selected,sign};
+                last=target;
+            }
+        }
+        throw Error("CHECK ALT SEL");
+    }
     stopPath(reason) {
+        this.arming=null;
         if(this.coupled) {
             this.coupled=null;
             for(const s of this.sides.slice(1)) s.status=reason;
@@ -257,14 +277,23 @@ class Q400Route {
         if(!v) return;
         const selected=read("AUTOPILOT ALTITUDE LOCK VAR","feet");
         const wheel=read("AUTOPILOT VERTICAL HOLD VAR","feet per minute");
-        if(!g || v.target!==g.target || v.index!==g.index || v.signature!==this.signature() ||
-           !Number.isFinite(selected) || Math.abs(selected-v.target)>1 ||
+        if(!g || v.signature!==this.signature() ||
+           !Number.isFinite(selected) || Math.abs(selected-v.selected)>1 ||
            !Number.isFinite(wheel) || read("SIM ON GROUND","bool") ||
            !read("AUTOPILOT MASTER","bool") || read("AUTOPILOT APPROACH HOLD","bool") ||
            read("AUTOPILOT GLIDESLOPE ACTIVE","bool") || read("STALL WARNING","bool"))
             return this.stopPath("VNAV OFF");
-        const delta=read("INDICATED ALTITUDE","feet")-g.target;
-        if(Math.abs(delta)<75 || delta*v.sign<=0 || read("AUTOPILOT ALTITUDE LOCK","bool"))
+        const alt=read("INDICATED ALTITUDE","feet"), delta=alt-g.target;
+        if(!Number.isFinite(alt)) return this.stopPath("ALT DATA");
+        if(g.index!==v.steps[0].index) {
+            if(g.index!==v.steps[1]?.index || g.active!==v.steps[0].index+1 ||
+               Math.abs(alt-v.steps[0].target)>150) return this.stopPath("CHECK CROSSING");
+            v.steps.shift();
+        }
+        if(g.target!==v.steps[0].target) return this.stopPath("CHECK TARGET");
+        v.active=g.active;
+        const intermediate=v.steps.length>1;
+        if((alt-v.selected)*v.sign<75 || read("AUTOPILOT ALTITUDE LOCK","bool"))
             return this.stopPath("CHECK ALT CAP");
         if(!read("AUTOPILOT VERTICAL HOLD","bool")) return this.stopPath("CHECK AP MODE");
         if(now<v.next) return;
@@ -274,12 +303,14 @@ class Q400Route {
         const gs=read("GPS GROUND SPEED","knots");
         const slope=6076.12*Math.tan(this.angle*Math.PI/180);
         let rate=g.vs;
-        if(delta>0 && g.nm>gs/60) {
+        const level=intermediate && delta*v.sign<50;
+        if(level) rate=0;
+        else if(delta>0 && g.nm>gs/60) {
             rate=g.tod>0.1?0:Math.min(0,-gs*slope/60-g.deviation*60/45);
         }
-        if(!Number.isFinite(rate) || Math.abs(rate)>2500 || Math.abs(g.vs)>2500)
+        if(!Number.isFinite(rate) || Math.abs(rate)>2500 || (!level && Math.abs(g.vs)>2500))
             return this.stopPath("CHECK RATE");
-        v.mode=rate===0?"ARM":rate>0?"CLB":"PATH";
+        v.mode=level?"LVL":rate===0?"ARM":rate>0?"CLB":"PATH";
         const cmd=Math.round(rate/100)*100;
         v.next=now+1000;
         if(Math.abs(wheel-cmd)<50) return;
@@ -289,6 +320,12 @@ class Q400Route {
     }
     guidance(read) {
         let active=this.active;
+        // During a GPS sequence the legacy plan can lag by one leg. Only
+        // bridge an unambiguous adjacent fix while waiting for readback.
+        const live=read("GPS WP NEXT ID","string"), prior=this.coupled?.active;
+        if(Number.isInteger(prior) && live && this.legs[active]?.id!==live &&
+           this.legs[prior+1]?.id===live && this.legs.filter(l=>l.id===live).length===1 &&
+           active===prior) active=prior+1;
         if(!Number.isInteger(active) || active<0) {
             const id=read("GPS WP NEXT ID","string");
             const candidates=this.legs.map((leg,i)=>leg.id===id?i:-1).filter(i=>i>=0);
@@ -310,7 +347,11 @@ class Q400Route {
             }
             const target=this.constraints.get(j);
             if(target===undefined) continue;
-            if(!Number.isFinite(nm)||nm<.05) return null;
+            if(!Number.isFinite(nm)||nm<0) return null;
+            if(nm<.05) {
+                if(!this.coupled) return null;
+                nm=.05;
+            }
             const delta=alt-target, slope=6076.12*Math.tan(this.angle*Math.PI/180);
             return {id:leg.id,index:j,active,target,nm,vs:Math.round(-delta*gs/60/nm),
                 tod:delta>0?nm-delta/slope:null, deviation:Math.round(delta-nm*slope)};
@@ -374,14 +415,15 @@ class Q400Route {
             }
             if(key==="CPL") {
                 if(this.hold || this.coupled) throw Error("END GUIDANCE");
-                const before=this.signature(), g=this.path;
+                const before=this.signature(), g=this.path, token=this.arming={};
                 await this.read();
+                if(token!==this.arming) return;
+                this.arming=null;
                 const read=(k,u)=>SimVar.GetSimVarValue(k,u);
                 this.path=this.guidance(read);
                 if(!g || before!==this.signature() || g.index!==this.path?.index || g.target!==this.path.target)
                     throw Error("CHECK PATH");
-                this.coupled={target:g.target,index:g.index,signature:before,next:0,
-                    sign:Math.sign(read("INDICATED ALTITUDE","feet")-g.target),
+                this.coupled={...this.clearance(this.path,read),signature:before,next:0,
                     last:read("AUTOPILOT VERTICAL HOLD VAR","feet per minute")};
                 this.track(performance.now(),read,(...args)=>SimVar.SetSimVarValue(...args));
                 return;
@@ -686,10 +728,21 @@ class BSBQ400Panel extends BaseInstrument {
             if(page===3 && y>21) return this.route?.press(side,(x-(side===1?5:264))*400/(side===1?250:249),(y-2)*510/165);
             return SimVar.SetSimVarValue(key,"number",(page+(x<(side===1?130:389)?3:1))%4);
         }
-        if(y<593 || y>=695) return;
+        if(y<593 || y>=796) return;
         for(const [side,left] of [[1,821],[2,620]]) {
             if(!powered(side) || x<left || x>=left+200) continue;
             const i=x-left<100?1:2;
+            if(y>=746) {
+                if(i!==1) return; // ATC display
+                const channel=x-left<50?1:2;
+                if(wheel) return send("COM"+channel+"_VOLUME_"+(wheel<0?"INC":"DEC"));
+                if(y<769) {
+                    const enabled=SimVar.GetSimVarValue("COM RECEIVE:"+channel,"bool");
+                    return SimVar.SetSimVarValue("K:COM"+channel+"_RECEIVE_SELECT","number",enabled?0:1);
+                }
+                return SimVar.SetSimVarValue("K:"+(side===1?"PILOT":"COPILOT")+"_TRANSMITTER_SET","number",channel-1);
+            }
+            if(y>=695) return;
             const com=y<644;
             const prefix=com?(i===1?"COM":"COM2"):"NAV"+i;
             if(!wheel) return send(com?(i===1?"COM_STBY_RADIO_SWAP":"COM2_RADIO_SWAP"):prefix+"_RADIO_SWAP");
@@ -748,7 +801,10 @@ class BSBQ400Panel extends BaseInstrument {
         else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
         if (!bus(1) && !bus(2)) {
             this.route?.stopPath("POWER LOSS");
-            if(this.route) this.route.hold=null;
+            if(this.route) {
+                this.route.hold=null;
+                SimVar.SetSimVarValue("L:BSB_Q4_VNAV_COUPLED","number",0);
+            }
             if(this.route && this.route.path) {
                 this.route.path=null;
                 SimVar.SetSimVarValue("L:BSB_Q4_VNAV_AVAILABLE","number",0);
@@ -1150,9 +1206,16 @@ class BSBQ400Panel extends BaseInstrument {
             text(read("ADF ACTIVE FREQUENCY:"+i,"KHz").toFixed(1),100,346,34,green);
             text("DME"+i,300,292,24);
             text(read("NAV HAS DME:"+i,"bool")?read("NAV DME:"+i,"nautical miles").toFixed(1):"---",300,346,33,green);
-            text(local("RADIO"+i+"_NORM_EMER_SW")?"EMER":"AUDIO",100,427,24);
-            text(read("COM TRANSMIT:1","bool")?"VHF1":read("COM TRANSMIT:2","bool")?"VHF2":"---",100,479,32,green);
-            if(local("RADIO"+i+"_HOT_MIC_SW")) text("HOT",100,506,20,amber);
+            line(100,384,100,510,cyan);
+            line(0,442,200,442,cyan);
+            for(const channel of [1,2]) {
+                const x=channel*100-50;
+                text("RX"+channel,x,410,22,read("COM RECEIVE:"+channel,"bool")?green:"white");
+                text(round(read("COM VOLUME:"+channel,"percent"))+"%",x,434,18,cyan);
+                text("TX"+channel,x,471,24,read("COM TRANSMIT:"+channel,"bool")?green:"white");
+            }
+            if(local("RADIO"+i+"_HOT_MIC_SW")) text("HOT",50,501,18,amber);
+            if(local("RADIO"+i+"_NORM_EMER_SW")) text("EMER",150,501,18,amber);
             text("ATC",300,427,24);
             text(String(round(read("TRANSPONDER CODE:1"))).padStart(4,"0"),300,479,35,green);
         }
