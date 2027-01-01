@@ -62,6 +62,7 @@ class Q400Route {
     constructor(call) {
         this.call=call;
         this.legs=[];
+        this.intersections=new Map();
         this.airports=new Map();
         this.constraints=new Map();
         this.angle=3;
@@ -133,6 +134,129 @@ class Q400Route {
     procedureName(item) {
         return item?.name||item?.runway||item?.legs?.[0]?.fixIcao?.slice(7).trim()||"UNNAMED";
     }
+    receiveIntersection(data) {
+        const key=this.icao(data?.icaoStruct||data?.icao);
+        if(key && Array.isArray(data.routes)) this.intersections.set(key,data.routes);
+    }
+    icao(v) {
+        if(typeof v==="string") return v.trimEnd();
+        if(!v?.ident || !v.type) return "";
+        return v.type+(v.region||"").padEnd(2)+(v.airport||"").padEnd(4)+v.ident;
+    }
+    async airway(entry,name,exit,reverse) {
+        const visited=new Set([entry]), fixes=[];
+        let key=entry;
+        for(let step=0;step<50;step++) {
+            if(!this.intersections.has(key)) {
+                const ok=await this.call("LOAD_INTERSECTION_FROM_STRUCT",{__Type:"JS_ICAO",type:key[0],
+                    region:key.slice(1,3).trim(),airport:key.slice(3,7).trim(),ident:key.slice(7).trim()});
+                if(ok===false) throw Error("NO NAV DATA");
+                for(let i=0;i<30 && !this.intersections.has(key);i++)
+                    await new Promise(resolve=>setTimeout(resolve,100));
+            }
+            const routes=this.intersections.get(key);
+            if(!routes) throw Error("NAV TIMEOUT");
+            const matches=routes.filter(r=>r.name===name);
+            if(matches.length!==1) throw Error(matches.length?"AMBIGUOUS AWY":"NOT ON AIRWAY");
+            const link=matches[0], dir=reverse?"prevIcao":"nextIcao";
+            key=this.icao(link[dir+"Struct"]||link[dir]);
+            if(!key) throw Error("END OF AIRWAY");
+            if(visited.has(key)) throw Error("AIRWAY LOOP");
+            visited.add(key);
+            fixes.push(key);
+            if(key.slice(7)===exit) return fixes;
+        }
+        throw Error("OVER 50 FIXES");
+    }
+    async insertAirway(p) {
+        const expected=this.legs.map(l=>l.icao.trimEnd());
+        let count=0;
+        try {
+            for(const fix of p.fixes) {
+                const at=p.n+1+count;
+                if(this.direct || this.active>at) throw Error();
+                expected.splice(at,0,fix);
+                this.ready=false;
+                await this.call("ADD_WAYPOINT",fix.padEnd(12),at,true);
+                await this.read();
+                if(this.legs.length!==expected.length || this.legs.some((l,i)=>l.icao.trimEnd()!==expected[i])) throw Error();
+                count++;
+            }
+        } catch {
+            this.ready=false;
+            throw Error("CHECK FPL "+count+"/"+p.fixes.length);
+        }
+    }
+    holdStep(read) {
+        const h=this.hold;
+        if(!h) return;
+        const clock=read("E:ABSOLUTE TIME","seconds"), lat=read("PLANE LATITUDE","degrees"),
+            lon=read("PLANE LONGITUDE","degrees"), mag=read("MAGVAR","degrees"),
+            heading=read("PLANE HEADING DEGREES MAGNETIC","degrees");
+        if(![clock,lat,lon,mag,heading].every(Number.isFinite) || clock<h.clock ||
+           h.signature!==this.signature() || !this.ready || read("SIM ON GROUND","bool")) {
+            this.hold=null; return;
+        }
+        h.clock=clock;
+        const north=(h.lat-lat)*60, east=((h.lon-lon+540)%360-180)*60*Math.cos(lat*Math.PI/180);
+        h.distance=Math.hypot(north,east);
+        const bearing=Math.atan2(east,north)*180/Math.PI-mag;
+        const outbound=(h.course+180)%360;
+        const error=angle=>(angle+540)%360-180;
+        if(h.phase==="IN" && h.distance<.35) {
+            if(h.exit) { this.hold=null; return; }
+            h.phase="TURN OUT";
+        }
+        if(h.phase==="TURN OUT" && Math.abs(error(heading-outbound))<10) {
+            h.phase="OUT"; h.end=clock+h.seconds;
+        }
+        if(h.phase==="OUT" && clock>=h.end) h.phase="TURN IN";
+        if(h.phase==="TURN IN" && Math.abs(error(heading-h.course))<10) h.phase="IN";
+        const desired=h.phase==="TURN IN"?h.course:outbound;
+        h.cue=Math.round((360+(h.phase==="IN"?bearing:h.phase==="OUT"?desired:
+            heading+h.turn*Math.min(70,(360+(desired-heading)*h.turn)%360)))%360)%360;
+    }
+    stopPath(reason) {
+        if(this.coupled) {
+            this.coupled=null;
+            for(const s of this.sides.slice(1)) s.status=reason;
+        }
+    }
+    track(now,read,write) {
+        const g=this.path, v=this.coupled;
+        if(!v) return;
+        const selected=read("AUTOPILOT ALTITUDE LOCK VAR","feet");
+        const wheel=read("AUTOPILOT VERTICAL HOLD VAR","feet per minute");
+        if(!g || v.target!==g.target || v.index!==g.index || v.signature!==this.signature() ||
+           !Number.isFinite(selected) || Math.abs(selected-v.target)>1 ||
+           !Number.isFinite(wheel) || read("SIM ON GROUND","bool") ||
+           !read("AUTOPILOT MASTER","bool") || read("AUTOPILOT APPROACH HOLD","bool") ||
+           read("AUTOPILOT GLIDESLOPE ACTIVE","bool") || read("STALL WARNING","bool"))
+            return this.stopPath("VNAV OFF");
+        const delta=read("INDICATED ALTITUDE","feet")-g.target;
+        if(Math.abs(delta)<75 || delta*v.sign<=0 || read("AUTOPILOT ALTITUDE LOCK","bool"))
+            return this.stopPath("CHECK ALT CAP");
+        if(!read("AUTOPILOT VERTICAL HOLD","bool")) return this.stopPath("CHECK AP MODE");
+        if(now<v.next) return;
+        if(Math.abs(wheel-v.last)>60) return this.stopPath("VS OVERRIDE");
+        // Track the selected descent angle from TOD. Recover deviations over
+        // 45 seconds, blending to direct-to-constraint near the crossing.
+        const gs=read("GPS GROUND SPEED","knots");
+        const slope=6076.12*Math.tan(this.angle*Math.PI/180);
+        let rate=g.vs;
+        if(delta>0 && g.nm>gs/60) {
+            rate=g.tod>0.1?0:Math.min(0,-gs*slope/60-g.deviation*60/45);
+        }
+        if(!Number.isFinite(rate) || Math.abs(rate)>2500 || Math.abs(g.vs)>2500)
+            return this.stopPath("CHECK RATE");
+        v.mode=rate===0?"ARM":rate>0?"CLB":"PATH";
+        const cmd=Math.round(rate/100)*100;
+        v.next=now+1000;
+        if(Math.abs(wheel-cmd)<50) return;
+        v.last=cmd;
+        Promise.resolve(write("K:AP_VS_VAR_SET_ENGLISH","feet per minute",cmd))
+            .catch(()=>{if(this.coupled===v) this.stopPath("VS FAILED");});
+    }
     guidance(read) {
         let active=this.active;
         if(!Number.isInteger(active) || active<0) {
@@ -185,12 +309,14 @@ class Q400Route {
         return rate;
     }
     async key(side,key) {
+        if(key==="STOP") { this.hold=null; return; }
+        if(key==="OFF") { this.stopPath("VNAV OFF"); return; }
         if(this.busy) return;
         const s=this.sides[side];
         s.status="";
         if(key==="CLR") { s.pending=null; s.entry=""; return; }
         if(s.pending && key!=="EXEC") { s.status="EXEC OR CLR"; return; }
-        if(["PROC","VNAV","FPL"].includes(key)) { s.view=key; s.menu=null; return; }
+        if(["PROC","VNAV","FPL","AWY","HOLD"].includes(key)) { s.view=key; s.menu=null; return; }
         if(key==="UP" || key==="DN") {
             s.index=Math.max(0,Math.min(this.legs.length-1,s.index+(key==="UP"?-1:1)));
             return;
@@ -199,6 +325,38 @@ class Q400Route {
         if(/^[A-Z0-9]$/.test(key)) { if(s.entry.length<7) s.entry+=key; return; }
         this.busy=true;
         try {
+            if(key==="TURN") { s.left=!s.left; return; }
+            if(key==="TIME") { s.seconds=s.seconds===90?60:90; return; }
+            if(key==="LEAVE") { if(this.hold) this.hold.exit=!this.hold.exit; return; }
+            if(key==="START") {
+                if(this.hold || this.coupled) throw Error("END GUIDANCE");
+                if(!/^\d{1,3}$/.test(s.entry) || +s.entry>360) throw Error("ENTER INBOUND");
+                await this.read();
+                const read=(k,u)=>SimVar.GetSimVarValue(k,u), id=read("GPS WP NEXT ID","string");
+                const lat=read("GPS WP NEXT LAT","degrees"),lon=read("GPS WP NEXT LON","degrees");
+                if(!id || !read("GPS IS ACTIVE WAY POINT","bool") || id!==this.legs[this.active]?.id ||
+                   !Number.isFinite(lat+lon) || Math.abs(lat)>90 || Math.abs(lon)>180 ||
+                   read("SIM ON GROUND","bool")) throw Error("CHECK FIX");
+                this.hold={id,lat,lon,signature:this.signature(),course:Number(s.entry)%360,
+                    turn:s.left?-1:1,seconds:s.seconds||60,phase:"IN",clock:0};
+                this.holdStep(read);
+                s.entry=""; return;
+            }
+            if(key==="CPL") {
+                if(this.hold || this.coupled) throw Error("END GUIDANCE");
+                const before=this.signature(), g=this.path;
+                await this.read();
+                const read=(k,u)=>SimVar.GetSimVarValue(k,u);
+                this.path=this.guidance(read);
+                if(!g || before!==this.signature() || g.index!==this.path?.index || g.target!==this.path.target)
+                    throw Error("CHECK PATH");
+                this.coupled={target:g.target,index:g.index,signature:before,next:0,
+                    sign:Math.sign(read("INDICATED ALTITUDE","feet")-g.target),
+                    last:read("AUTOPILOT VERTICAL HOLD VAR","feet per minute")};
+                this.track(performance.now(),read,(...args)=>SimVar.SetSimVarValue(...args));
+                return;
+            }
+            if(key==="VS" && this.coupled) throw Error("VNAV ACTIVE");
             if(key==="VS") {
                 const rate=await this.loadVerticalSpeed((k,u)=>SimVar.GetSimVarValue(k,u),
                     (k,u,v)=>SimVar.SetSimVarValue(k,u,v));
@@ -213,6 +371,11 @@ class Q400Route {
                 await this.read();
                 s.pending=null;
                 if(this.signature()!==p.before) throw Error("PLAN CHANGED");
+                if(this.coupled || this.hold) throw Error("END GUIDANCE");
+                if(p.fixes) {
+                    await this.insertAirway(p);
+                    s.entry=""; s.status="AWY INSERTED"; return;
+                }
                 if(p.local) {
                     if(p.target===null) this.constraints.delete(p.n);
                     else this.constraints.set(p.n,p.target);
@@ -259,6 +422,19 @@ class Q400Route {
                 this.angle=Math.max(2,Math.min(40,Math.round(this.angle*10)+(key==="+"?1:-1))/10);
                 return;
             }
+            if(key==="VIA") {
+                if(!s.entry) throw Error("ENTER AIRWAY");
+                s.via=s.entry; s.entry=""; return;
+            }
+            if(key==="REV") { s.reverse=!s.reverse; return; }
+            if(key==="EXIT") {
+                if(!leg || !n || n===total-1 || !leg.icao || !s.via || !s.entry) throw Error("CHECK VIA EXIT");
+                const fixes=await this.airway(leg.icao.trimEnd(),s.via,s.entry,s.reverse);
+                if(this.legs[n+1].icao.trimEnd()===fixes[fixes.length-1]) fixes.pop();
+                if(!fixes.length) throw Error("ALREADY IN FPL");
+                s.pending={n,fixes,label:s.via+" "+s.entry+" +"+fixes.length,before:this.signature()};
+                return;
+            }
             if(key==="DEL") {
                 if(!leg || n===0 || n===total-1) throw Error("ENROUTE ONLY");
                 stage("REMOVE_WAYPOINT",[n,true],legs=>legs.length===total-1,"DEL "+leg.id);
@@ -294,10 +470,12 @@ class Q400Route {
     layout(side) {
         const s=this.sides[side];
         if(!s.keyboard && s.view==="PROC") return [["SID","STAR","APP","RWY"],["PREV","NEXT","TRANS","SEL"],["FPL","DROP","CLR","EXEC"]];
-        if(!s.keyboard && s.view==="VNAV") return [["UP","DN","TYPE","ALT"],["-","+","UNSET","FPL"],["SYNC","VS","CLR","EXEC"]];
+        if(!s.keyboard && s.view==="HOLD") return [["TYPE","TURN","TIME","START"],["LEAVE","STOP","CLR","FPL"]];
+        if(!s.keyboard && s.view==="AWY") return [["UP","DN","TYPE","VIA"],["REV","EXIT","CLR","EXEC"],["FPL","SYNC"]];
+        if(!s.keyboard && s.view==="VNAV") return [["UP","DN","TYPE","ALT"],["-","+","UNSET","FPL"],["CPL","OFF","VS"],["SYNC","CLR","EXEC"]];
         return s.keyboard?
             ["ABCDEF","GHIJKL","MNOPQR","STUVWX","YZ0123","456789"].map(row=>row.split("")).concat([["BS","CLR","DONE"]]):
-            [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","PROC","VNAV"],["CLR","EXEC"]];
+            [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","PROC","VNAV"],["AWY","HOLD","CLR","EXEC"]];
     }
     press(side,x,y) {
         const rows=this.layout(side), s=this.sides[side];
@@ -320,10 +498,18 @@ class Q400Route {
                 text("SELECT PROCEDURE",200,150,30,cyan);
                 text("THEN RWY / TRANS",200,212,28);
             }
+        } else if(!s.keyboard && s.view==="HOLD") {
+            const h=this.hold;
+            text("MAN "+(h?.id||this.legs[this.active]?.id||"---")+" "+(h?.phase||"IN CRS"),200,127,26,cyan);
+            text(((h?h.turn<0:s.left)?"LEFT ":"RIGHT ")+(h?.seconds||s.seconds||60)+" SEC "+(h?.course??""),200,179,28);
+            if(h) text((h.exit?"EXIT ":"")+"TRK "+h.cue+" "+(h.phase==="OUT"?Math.ceil(h.end-h.clock)+"S":h.distance.toFixed(1)+"NM"),200,232,26,green);
+        } else if(!s.keyboard && s.view==="AWY") {
+            text("FROM "+(this.legs[s.index]?.id||"---"),200,145,30);
+            text("VIA "+(s.via||"---")+" "+(s.reverse?"REV":"FWD"),200,206,30,cyan);
         } else if(!s.keyboard && s.view==="VNAV") {
             const g=this.path;
             text((this.legs[s.index]?.id||"---")+" "+(this.constraints.get(s.index)??"---")+" FT",200,132,31,green);
-            text("ADV "+this.angle.toFixed(1)+"° "+(g?g.id:"NO PATH"),200,177,28,cyan);
+            text((this.coupled?.mode||"ADV")+" "+this.angle.toFixed(1)+"° "+(g?g.id:"NO PATH"),200,177,28,cyan);
             if(g) {
                 text("REQ "+g.vs+" FPM",200,222,30);
                 text(g.tod===null?"CLIMB":g.tod>0?"TOD "+g.tod.toFixed(1)+" NM":"DEV "+g.deviation+" FT",200,266,29,cyan);
@@ -402,6 +588,7 @@ class BSBQ400Panel extends BaseInstrument {
             if(typeof RegisterViewListener==="function") {
                 this.facilities=RegisterViewListener("JS_LISTENER_FACILITY");
                 this.facilities.on("SendAirport",data=>this.route.receiveAirport(data));
+                this.facilities.on("SendIntersection",data=>this.route.receiveIntersection(data));
                 this.plans=RegisterViewListener("JS_LISTENER_FLIGHTPLAN",()=>this.route.key(1,"SYNC"));
             }
         }
@@ -433,6 +620,8 @@ class BSBQ400Panel extends BaseInstrument {
         if(Number(this.urlConfig.index)===4) c.clearRect(0,0,1024,1024);
         else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
         if (!bus(1) && !bus(2)) {
+            this.route?.stopPath("POWER LOSS");
+            if(this.route) this.route.hold=null;
             if(this.route && this.route.path) {
                 this.route.path=null;
                 SimVar.SetSimVarValue("L:BSB_Q4_VNAV_AVAILABLE","number",0);
@@ -577,7 +766,7 @@ class BSBQ400Panel extends BaseInstrument {
             if(i===1) text("HUD",32,301,15,local("HUD_OFF")?"white":green);
             compass(191,394,99,i);
             if(local("VNAV_AVAILABLE") && !local("VNAV_HIDE")) {
-                text("VNAV",48,389,15,magenta);
+                text(local("VNAV_COUPLED")?"V CPL":"VNAV",48,389,15,magenta);
                 text(local("VNAV_TARGET"),48,409,16,magenta);
                 text(local("VNAV_RATE"),48,429,16,magenta);
             }
@@ -734,16 +923,19 @@ class BSBQ400Panel extends BaseInstrument {
         const route=this.route;
         if(route) {
             route.path=route.guidance(read);
+            route.holdStep(read);
+            route.track(now,read,(...args)=>SimVar.SetSimVarValue(...args));
             if(now>=(this.nextPathUpdate||0)) {
                 this.nextPathUpdate=now+500;
                 const publish=(key,v)=>SimVar.SetSimVarValue("L:BSB_Q4_VNAV_"+key,"number",v);
+                publish("COUPLED",route.coupled?1:0);
                 publish("AVAILABLE",route.path?1:0);
                 if(route.path) {
                     publish("RATE",route.path.vs);
                     publish("TARGET",route.path.target);
                 }
             }
-            if(route.constraints.size && !route.busy && now>=(this.nextSync||0)) {
+            if((route.constraints.size || route.hold) && !route.busy && now>=(this.nextSync||0)) {
                 this.nextSync=now+5000;
                 route.busy=true;
                 route.read().catch(()=>{route.ready=false;}).finally(()=>{route.busy=false;});
