@@ -1,3 +1,62 @@
+// Only the primary atlas owns shared systems. All displays read their state.
+class Q400Systems {
+    constructor() {
+        this.time=null;
+        this.temp=[20,20];
+        this.elapsed=[0,0];
+        this.resets=[0,0];
+        this.records=[];
+    }
+    update(now,read,write) {
+        if(now<this.next) return;
+        this.next=now+500;
+        const clock=read("E:ABSOLUTE TIME","seconds");
+        const dt=this.time===null?0:Math.max(0,Math.min(2,clock-this.time));
+        this.time=clock;
+        const local=k=>read("L:BSB_Q4_"+k,"number");
+        const put=(k,v)=>write("L:BSB_Q4_"+k,"number",v);
+        const bus=i=>read("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18;
+        const qty=side=>read("FUEL TANK "+side+" MAIN QUANTITY","gallons");
+        const cap=side=>read("FUEL TANK "+side+" MAIN CAPACITY","gallons");
+        const dir=local("XFER");
+        const from=dir<0?"RIGHT":"LEFT", to=dir<0?"LEFT":"RIGHT";
+        const enabled=dir!==0 && bus(dir<0?1:2) && qty(from)>3 && cap(to)>qty(to)+.05;
+        const pumps=[29,30].map(n=>!!read("CIRCUIT SWITCH ON:"+n,"bool"));
+        // Switch off the opposing pump and wait for readback before reversing.
+        const desired=enabled?(dir<0?0:1):-1;
+        for(let j=0;j<2;j++) {
+            if(pumps[j] && j!==desired) write("K:ELECTRICAL_CIRCUIT_TOGGLE","number",29+j);
+        }
+        if(enabled && !pumps[0] && !pumps[1]) {
+            write("K:SET_FUEL_TRANSFER_CUSTOM","number",1);
+            write("K:ELECTRICAL_CIRCUIT_TOGGLE","number",29+desired);
+        }
+        if(dir && !enabled) put("XFER",0);
+        const ambient=read("AMBIENT TEMPERATURE","celsius");
+        const apu=read("APU PCT RPM","percent")>95 && read("APU BLEED PRESSURE RECEIVED BY ENGINE:1","psi")>0;
+        const air=[1,2].map(i=>bus(i) && !local("PACK_OFF"+i) && (apu ||
+            (!local("BLEED_CLOSED"+i) && read("BLEED AIR SOURCE CONTROL","Enum")!==1 &&
+            read("GENERAL ENG COMBUSTION:"+i,"bool"))));
+        const packs=air.filter(Boolean).length;
+        for(let j=0;j<2;j++) {
+            const i=j+1, reset=local("CLOCK_RESET"+i);
+            if(this.resets[j]!==reset) this.elapsed[j]=0;
+            else if(bus(i) && local("CLOCK_RUN"+i)) this.elapsed[j]+=dt;
+            this.resets[j]=reset;
+            const target=packs?18+local(j?"CAB_TEMP":"FLT_TEMP"):ambient;
+            const seconds=packs?(local("RECIRC")?100:150)/packs:local("VENT")?180:900;
+            this.temp[j]+=(target-this.temp[j])*(1-Math.exp(-dt/seconds));
+            put("PACK_ON"+i,air[j]?1:0);
+        }
+        put("DUCT",this.temp[local("DUCT_SEL")===1?1:0]);
+        if(bus(1) && !local("FDR_OFF") && this.lastRecord!==Math.floor(clock)) {
+            this.lastRecord=Math.floor(clock);
+            this.records.push([clock,read("INDICATED ALTITUDE","feet"),read("AIRSPEED INDICATED","knots"),
+                read("PLANE BANK DEGREES","degrees"),read("VERTICAL SPEED","feet per minute")]);
+            if(this.records.length>600) this.records.shift();
+        }
+    }
+}
 // Both CDUs share one simulator route. Each side retains its own cursor and pending edit.
 class Q400Route {
     constructor(call) {
@@ -268,6 +327,12 @@ class BSBQ400Panel extends BaseInstrument {
         const powered=i=>SimVar.GetSimVarValue("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18;
         const send=k=>SimVar.SetSimVarValue("K:"+k,"number",1);
         const sheet=Number(this.urlConfig.index);
+        if(sheet===1 && x>=405 && x<769 && !wheel) {
+            const i=y<469?1:2, ny=(y-(i===1?1:471))*510/(i===1?468:464);
+            const key="L:BSB_Q4_PAGE_SYS"+i;
+            if(powered(i) && ny>=0 && ny<=355 && SimVar.GetSimVarValue("L:BSB_Q4_SYS"+i,"number"))
+                return SimVar.SetSimVarValue(key,"number",(SimVar.GetSimVarValue(key,"number")+1)%4);
+        }
         if(sheet===1 && x<69 && y>=276 && y<320 && powered(1) && !wheel)
             return SimVar.SetSimVarValue("L:BSB_Q4_HUD_OFF","number",SimVar.GetSimVarValue("L:BSB_Q4_HUD_OFF","number")?0:1);
         if(sheet===2 && !wheel && (powered(1)||powered(2))) {
@@ -327,6 +392,11 @@ class BSBQ400Panel extends BaseInstrument {
         if (!c || now - this.last < 50) return;
         this.last = now;
         const read = (name, unit="number") => SimVar.GetSimVarValue(name, unit);
+        if(Number(this.urlConfig.index)===1) {
+            if(!this.systems) this.systems=new Q400Systems();
+            this.systems.update(now,read,(...args)=>SimVar.SetSimVarValue(...args));
+        }
+        const systems=this.systems;
         if(Number(this.urlConfig.index)===4) c.clearRect(0,0,1024,1024);
         else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
         if (!bus(1) && !bus(2)) return;
@@ -443,8 +513,9 @@ class BSBQ400Panel extends BaseInstrument {
             const standby=i===3;
             if(standby) { c.save(); c.scale(1,1.72); }
             attitude(standby);
-            const baro=read("KOHLSMAN SETTING MB:"+i,"millibars");
-            const altitude=i===1?alt:read("INDICATED ALTITUDE:"+i,"feet");
+            const adc=standby?3:local("ADC_SRC")||i;
+            const baro=read("KOHLSMAN SETTING MB:"+adc,"millibars");
+            const altitude=adc===1?alt:read("INDICATED ALTITUDE:"+adc,"feet");
             tape(0,66,speed,10,31); tape(316,84,round(altitude/10)*10,100,25);
             text(round(baro)+" HPA",346,275,16,cyan);
             if(standby) { text("STBY",190,30,21); c.restore(); return; }
@@ -457,6 +528,7 @@ class BSBQ400Panel extends BaseInstrument {
             if(ref) text(ref,25,28,15,cyan);
             const mda=local("MDA"+i);
             if(dh) text((mda?"MDA ":"DH ")+dh,54,275,16,cyan);
+            if(local("ADC_TEST")||local("PFD_TEST")) text("DISPLAY TEST",191,115,22,amber);
             if(local("METRIC")) text(round(altitude*.3048)+" M",265,63,16,cyan);
             if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && (mda?altitude:ra)<=dh?amber:"white");
             if(read("NAV HAS GLIDE SLOPE:"+i,"bool") && !read("GPS DRIVES NAV1","bool")) {
@@ -470,7 +542,44 @@ class BSBQ400Panel extends BaseInstrument {
         }
         function mfd(i) {
             const range=[5,10,20,40,80,160,320][local("RANGE"+i)] || 20;
-            if(local("SYS"+i)) {
+            const page=local("PAGE_SYS"+i);
+            if(local("SYS"+i) && page) {
+                const row=(name,value,n,color=green)=>{
+                    text(name,103,82+n*45,17);
+                    text(value,294,82+n*45,18,color);
+                };
+                if(page===1) {
+                    text("FUEL  /  APU",200,32,22,cyan);
+                    for(const e of [1,2]) {
+                        const side=e===1?"LEFT":"RIGHT";
+                        row(side+" GAL",round(read("FUEL TANK "+side+" MAIN QUANTITY","gallons")),e-1);
+                        row("AUX PUMP "+e,read("GENERAL ENG FUEL PUMP SWITCH:"+e,"bool")?"ON":"OFF",e+1);
+                    }
+                    row("XFER CMD",["LEFT","OFF","RIGHT"][1+local("XFER")],4);
+                    row("APU RPM",round(read("APU PCT RPM","percent"))+"%",5);
+                    row("APU GEN",read("APU GENERATOR ACTIVE:1","bool")?"ON":"OFF",6);
+                } else if(page===2) {
+                    text("AIR  /  PRESS",200,32,22,cyan);
+                    for(const e of [1,2]) {
+                        row("PACK "+e,local("PACK_ON"+e)?"ON":"OFF",e-1);
+                        row(e===1?"FLT EST":"CAB EST",systems.temp[e-1].toFixed(1)+" °C",e+1);
+                    }
+                    row("CAB ALT",round(read("PRESSURIZATION CABIN ALTITUDE","feet"))+" FT",4);
+                    row("DIFF",read("PRESSURIZATION PRESSURE DIFFERENTIAL","psi").toFixed(1)+" PSI",5);
+                    row("CAB MODE",local("CAB_MANUAL")?"MAN":"AUTO",6);
+                } else {
+                    text("STATUS  /  TEST",200,32,22,cyan);
+                    row("FDR",local("FDR_OFF")?"OFF":systems.records.length+" SAMPLES",0);
+                    row("PITCH / ROLL",[local("PITCH_DISC"),local("ROLL_DISC")].map(x=>x?"DISC":"NORM").join("/"),1);
+                    row("STEERING",local("STEERING_OFF")?"OFF":"ON",2);
+                    row("IRS SELECT",["OFF","ALIGN","NAV","ATT"][local("IRS")],3);
+                    row("EMER LT",local("EMER_ARM")?"ARM":"OFF",4);
+                    row("WX SET",local("RADAR")+" / "+(local("TILT")-15)+"°",5);
+                    row("BOOT ZONE",local("BOOT_ZONE"),6);
+                }
+                text("NEXT >",346,347,14,cyan);
+            } else if(local("SYS"+i)) {
+                text("NEXT >",346,347,14,cyan);
                 text("ELECTRICAL",200,32,22,cyan);
                 for(const e of [1,2]) {
                     const x=e===1?98:302;
@@ -551,12 +660,19 @@ class BSBQ400Panel extends BaseInstrument {
             text("FLAPS "+round(flaps),77,473,18);
             text(gear>99?"DOWN":gear<1?"UP":"TRANSIT",327,473,20,gear>99?green:amber);
             if(local("LAMP_TEST")) text("TEST",200,473,22,amber);
-            else if(read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
+            else if(local("FIRE_TEST")||read("ENG FIRE:1","bool")||read("ENG FIRE:2","bool")) text("FIRE",200,473,22,"red");
+            else if(local("BAG_TEST")) text("BAG FIRE",200,473,18,"red");
+            else if(local("STALL_TEST")||read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
             else if(read("PRESSURIZATION CABIN ALTITUDE","feet")>10000) text("CABIN ALT",200,473,18,"red");
+            else if(local("GUST")) text("LOCK",200,473,18,amber);
+            else if(local("TO_TEST")) text("TO TEST",200,473,18,amber);
+            else if(local("FDR_TEST")) text("FDR TEST",200,473,18,amber);
+            else if(local("OSG_TEST")) text("OSG TEST",200,473,18,amber);
+            else if(read("STRUCTURAL ICE PCT","percent")>1) text("ICE",200,473,18,amber);
             else if(read("BRAKE PARKING POSITION","bool")) text("PARK BRAKE",200,473,18,amber);
         }
         function clock(i) {
-            const time=read(local("TIME"+i)?"E:LOCAL TIME":"E:ZULU TIME","seconds");
+            const time=local("CLOCK_MODE"+i)?systems.elapsed[i-1]:read(local("TIME"+i)?"E:LOCAL TIME":"E:ZULU TIME","seconds");
             const pad=n=>String(Math.floor(n)%60).padStart(2,"0");
             text(pad(time/3600)+":"+pad(time/60),805,i===1?609:662,19,green);
             text(pad(time),805,i===1?635:688,18,green);

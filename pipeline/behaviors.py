@@ -45,7 +45,8 @@ axis('FC_NOSE_WHEEL_STEERING','RUDDER POSITION')
 bind('FC_GEAR_NOSE','(A:GEAR CENTER POSITION, Percent Over 100)')
 bind('FC_GEAR_DOOR_POS_NOSE','(A:GEAR CENTER POSITION, Percent Over 100) pi * sin')
 bind('Q400_FWD_WHEEL','(A:CENTER WHEEL ROTATION ANGLE, Radians) 6.283185 /')
-switch('MAIN_GEAR_HANDLE_POS','GEAR HANDLE POSITION','GEAR_TOGGLE')
+bind('MAIN_GEAR_HANDLE_POS','(A:GEAR HANDLE POSITION, Bool)',
+     '(L:BSB_Q4_GEAR_INHIBIT, Bool) ! (A:GEAR HANDLE POSITION, Bool) or if{ 1 (>K:GEAR_TOGGLE) }')
 bind('Q400_FLAP_POS','(A:FLAPS HANDLE INDEX, Number) 4 /','1 (>K:FLAPS_INCR)','1 (>K:FLAPS_DECR)')
 switch('OHD_DC_CNTRL_PNL_MASTER_SW','ELECTRICAL MASTER BATTERY:1','TOGGLE_MASTER_BATTERY')
 for i, key in enumerate(['MAIN','AUX'],1):
@@ -184,6 +185,10 @@ for key in ['OVH_GUARD_EXT_APU','OVH_GUARD_EXT_BGAFT','OVH_GUARD_EXT_BGFWD',
 bind('Q400_ALT_LG_EXT_HANDLE','(A:GEAR EMERGENCY HANDLE POSITION, Bool)',
      '(L:BSB_Q4_Q400_ALT_LG_EXT_COVER, Bool) if{ 1 (>K:GEAR_EMERGENCY_HANDLE_TOGGLE) }')
 
+from cockpit import control, install
+install(bind, toggle, selector)
+
+
 def apply(path):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     xml = path.with_suffix('.xml')
@@ -202,7 +207,7 @@ def apply(path):
     used = set()
     for n, clip in enumerate(data['animations']):
         name = clip['extras']['legacyAnimationNames'][0]
-        key = re.sub(r'_\d+$','',name.removeprefix('custom_anim_'))
+        key = control(name)
         if key not in rules:
             continue
         fraction, click, down = rules[key]
@@ -235,8 +240,15 @@ def apply(path):
     if required-used:
         raise ValueError(f'Missing critical animations {required-used}')
     record['unboundAnimationKeys'] = sorted({
-        re.sub(r'_\d+$','',a['extras']['legacyAnimationNames'][0].removeprefix('custom_anim_'))
+        control(a['extras']['legacyAnimationNames'][0])
         for a in data['animations']} - used)
+    if 'interior' in path.name and record['unboundAnimationKeys']:
+        raise ValueError(f"Unmapped cockpit controls: {record['unboundAnimationKeys']}")
+    if 'interior' in path.name and len(behaviors.findall('Component')) != len(data['animations']):
+        raise ValueError('Interior clip count differs from generated behaviors')
+    record['controlKinds'] = {
+        key: ('indicator' if not rules[key][1] else 'simulator' if '>K:' in rules[key][1] else 'local')
+        for key in sorted(used)}
     ET.indent(model)
     model.write(xml, encoding='utf-8', xml_declaration=True)
     record['unboundModelXmlSha256'] = source['sha256']

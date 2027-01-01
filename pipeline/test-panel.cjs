@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const events=[];
-let Route, Panel, now = 0, labels = [];
+let Systems, Route, Panel, now = 0, labels = [];
 const sim = new Map([
     ["ELECTRICAL MAIN BUS VOLTAGE:1",28],["ELECTRICAL MAIN BUS VOLTAGE:2",28],
     ["AIRSPEED INDICATED",137],["GPS IS ACTIVE WAY POINT",1],["GPS WP NEXT ID","FIX"],
@@ -15,8 +15,8 @@ const sim = new Map([
     ["TRANSPONDER CODE:1",435],["E:ZULU TIME",3661],["GPS WP ETE",182]
 ]);
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
-    "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8")+"\nexpose(Q400Route);", {
-    expose:cls=>Route=cls,
+    "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8")+"\nexpose(Q400Route,Q400Systems);", {
+    expose:(cls,sys)=>{Route=cls;Systems=sys;},
     BaseInstrument: class {Update() {}},
     performance: {now:()=>now},
     registerInstrument: (_,cls)=>Panel=cls,
@@ -71,6 +71,9 @@ sim.set("STALL WARNING",1);
 check(1,["ELECTRICAL","12350","STALL"],["12340","1013 HPA"]);
 sim.set("GPS IS ACTIVE WAY POINT",0);
 check(3,["NO ACTIVE LEG","NAV 2"],["FIX","NAV 1"]);
+for(const [page,title] of [[1,"FUEL  /  APU"],[2,"AIR  /  PRESS"],[3,"STATUS  /  TEST"]]) {
+    sim.set("L:BSB_Q4_PAGE_SYS2",page); check(1,[title]);
+}
 const control=new Panel();
 control.urlConfig={index:3};
 control.input(200,40,0);
@@ -159,3 +162,32 @@ async function routeTests() {
     console.log("Q400 procedure, transition, route conflict and advisory VNAV checks passed.");
 }
 routeTests().catch(e=>{console.error(e);process.exitCode=1;});
+function systemTests() {
+    const sys=new Systems(), outputs=[];
+    const vars={"ELECTRICAL MAIN BUS VOLTAGE:1":28,"ELECTRICAL MAIN BUS VOLTAGE:2":28,
+        "GENERAL ENG COMBUSTION:1":1,"L:BSB_Q4_XFER":1,
+        "FUEL TANK LEFT MAIN QUANTITY":500,"FUEL TANK RIGHT MAIN QUANTITY":200,
+        "FUEL TANK RIGHT MAIN CAPACITY":874,"FUEL TANK LEFT MAIN CAPACITY":874};
+    function tick(t) {
+        vars["E:ABSOLUTE TIME"]=t;
+        outputs.length=0;
+        sys.update(t*1000,k=>vars[k]??0,(k,u,v)=>{if(k.startsWith("K:")) outputs.push([k,v]); else vars[k]=v;});
+        return outputs.filter(e=>e[0]==="K:ELECTRICAL_CIRCUIT_TOGGLE").map(e=>e[1]);
+    }
+    assert.deepEqual(tick(1),[30]);
+    vars["CIRCUIT SWITCH ON:30"]=1;
+    assert.deepEqual(tick(2),[]);
+    vars["L:BSB_Q4_XFER"]=-1;
+    assert.deepEqual(tick(3),[30]);
+    vars["CIRCUIT SWITCH ON:30"]=0;
+    assert.deepEqual(tick(4),[29]);
+    vars["CIRCUIT SWITCH ON:29"]=1; vars["FUEL TANK LEFT MAIN QUANTITY"]=874;
+    assert.deepEqual(tick(5),[29]); assert.equal(vars["L:BSB_Q4_XFER"],0);
+    assert.equal(vars["L:BSB_Q4_PACK_ON1"],1); assert(sys.temp[0]<20);
+    vars["L:BSB_Q4_XFER"]=-1; vars["FUEL TANK LEFT MAIN QUANTITY"]=350;
+    vars["ELECTRICAL MAIN BUS VOLTAGE:1"]=0;
+    assert.deepEqual(tick(6),[29]);assert.equal(vars["L:BSB_Q4_PACK_ON1"],0);
+    assert.equal(sys.records.length,5);
+    console.log("Q400 transfer, recorder and environmental checks passed.");
+}
+systemTests();
