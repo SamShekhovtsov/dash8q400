@@ -13,7 +13,7 @@ class BSBQ400Panel extends BaseInstrument {
         const read = (name, unit="number") => SimVar.GetSimVarValue(name, unit);
         c.fillStyle = "black";
         c.fillRect(0,0,1024,1024);
-        if (read("ELECTRICAL MAIN BUS VOLTAGE:1","volts") < 18) return;
+        if (Number(this.urlConfig.index)===4 || (!bus(1) && !bus(2))) return;
         const green = "#51ff86", cyan = "#56e5ff", amber = "#ffbe46";
         function text(value,x,y,size=21,color="white") {
             c.fillStyle=color;
@@ -21,8 +21,9 @@ class BSBQ400Panel extends BaseInstrument {
             c.textAlign="center";
             c.fillText(String(value),x,y);
         }
-        function screen(x,y,w,h,render) {
+        function screen(x,y,w,h,render,dimmer) {
             c.save();
+            if(dimmer) c.globalAlpha=1-local(dimmer)/10;
             c.translate(x,y);
             c.scale(w/400,h/510);
             c.beginPath();
@@ -37,91 +38,285 @@ class BSBQ400Panel extends BaseInstrument {
         const flaps = read("TRAILING EDGE FLAPS LEFT ANGLE","degrees");
         const gear = read("GEAR TOTAL PCT EXTENDED","percent");
         const heading = n => String((Math.round(n)+360)%360).padStart(3,"0");
-        function pfd() {
+        const deg=Math.PI/180, magenta="#ff64ec";
+        const clamp=(v,max)=>Math.max(-max,Math.min(max,v));
+        const local=key=>read("L:BSB_Q4_"+key);
+        const round=Math.round;
+        function bus(i) { return read("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18; }
+        const active=read("GPS IS ACTIVE WAY POINT","bool");
+        const bug=read("AUTOPILOT HEADING LOCK DIR","degrees");
+        const ra=read("RADIO HEIGHT","feet");
+        function line(x,y,X,Y,color="white",width=2) {
+            c.beginPath(); c.strokeStyle=color; c.lineWidth=width;
+            c.moveTo(x,y); c.lineTo(X,Y); c.stroke();
+        }
+        function box(x,y,w,h,color="black") {
+            c.fillStyle=color; c.fillRect(x,y,w,h);
+        }
+        function attitude(standby) {
             c.save();
-            c.beginPath();
-            c.rect(72,66,256,310);
-            c.clip();
-            c.translate(200,222);
-            c.rotate(read("PLANE BANK DEGREES","radians"));
-            c.translate(0,-read("PLANE PITCH DEGREES","degrees")*5);
-            c.fillStyle="#1663ae"; c.fillRect(-500,-1000,1000,1000);
-            c.fillStyle="#854620"; c.fillRect(-500,0,1000,1000);
-            c.fillStyle="white";
-            for (let n=-90;n<=90;n+=5) {
-                const w=n===0?500:n%10===0?40:20;
-                c.fillRect(-w,-5*n,w*2,2);
-                if (n && n%10===0) text(Math.abs(n),-57,-5*n+6,15);
+            c.beginPath(); c.rect(67,43,248,209); c.clip();
+            c.translate(191,148);
+            const bank=read("PLANE BANK DEGREES","degrees");
+            const pitch=read("PLANE PITCH DEGREES","degrees");
+            c.save(); c.rotate(bank*deg); c.translate(0,-pitch*4);
+            box(-500,-1000,1000,1000,"#146ac3");
+            box(-500,0,1000,1000,"#865021");
+            for(let a=-90;a<=90;a+=5) {
+                const w=a===0?500:a%10?19:36;
+                line(-w,-4*a,w,-4*a);
+                if(a && a%10===0) for(const side of [-1,1]) text(Math.abs(a),side*51,5-4*a,14);
             }
             c.restore();
-            c.fillStyle="yellow";
-            c.fillRect(127,222,55,5); c.fillRect(218,222,55,5); c.fillRect(197,220,6,6);
-            text("IAS",35,95,17,cyan); text(Math.round(speed),35,230,27);
-            text("ALT",363,95,17,cyan); text(Math.round(alt/10)*10,363,230,21);
-            text(read("AUTOPILOT MASTER","bool")?"AP":"",195,28,22,green);
-            text(read("AUTOPILOT HEADING LOCK","bool")?"HDG":"",85,28,20,green);
-            text(read("AUTOPILOT ALTITUDE LOCK","bool")?"ALT":"",302,28,20,green);
-            text("HDG "+heading(hdg),200,416,31);
-            text("VS "+Math.round(read("VERTICAL SPEED","feet per minute")/10)*10,305,463,19);
-            text(Math.round(read("KOHLSMAN SETTING MB:1","millibars"))+" HPA",85,463,19,cyan);
+            for(const a of [-60,-45,-30,-20,-10,0,10,20,30,45,60]) {
+                c.save(); c.rotate(a*deg); line(0,-99,0,a%30?-93:-87); c.restore();
+            }
+            c.save(); c.rotate(bank*deg); text("▲",0,-76,17,"yellow"); c.restore();
+            if(!standby && read("AUTOPILOT FLIGHT DIRECTOR ACTIVE","bool")) {
+                const x=clamp((bank-read("AUTOPILOT FLIGHT DIRECTOR BANK","degrees"))*2,80);
+                const y=clamp((read("AUTOPILOT FLIGHT DIRECTOR PITCH","degrees")-pitch)*4,70);
+                line(x,-50,x,50,magenta,4); line(-65,y,65,y,magenta,4);
+            }
+            for(const s of [-1,1]) {
+                line(s*80,0,s*27,0,"yellow",5); line(s*27,0,s*27,10,"yellow",4);
+            }
+            box(-3,-3,6,6,"yellow"); c.restore();
         }
-        function mfd() {
-            text("NAV    "+heading(hdg)+"°",200,42,28,green);
-            c.save(); c.translate(200,236);
-            for (let a=0;a<360;a+=10) {
-                c.save(); c.rotate((a-hdg)*Math.PI/180);
-                c.fillStyle="white"; c.fillRect(-1,-160,2,10);
-                if (a%30===0) text(a/10,0,-126,18);
+        function tape(x,w,value,step,spacing) {
+            c.save(); c.beginPath(); c.rect(x,43,w,209); c.clip();
+            box(x,43,w,209,"#253342");
+            for(let i=-6;i<=6;i++) {
+                const v=(round(value/step)+i)*step, y=148+(value-v)*spacing/step;
+                if(x===0 && v<0) continue;
+                const edge=x?x:x+w;
+                line(edge,y,edge+(x?7:-7),y);
+                text(v,x+w/2+(x?3:-3),y+5,15);
+            }
+            box(x,133,w,30);
+            text(round(value),x+w/2,155,x?18:23,green); c.restore();
+        }
+        function compass(x,y,r,i) {
+            const gps=read("GPS DRIVES NAV1","bool");
+            const course=gps?read("GPS WP DESIRED TRACK","degrees"):read("NAV OBS:"+i,"degrees");
+            const valid=gps?active:read("NAV HAS NAV:"+i,"bool");
+            const color=gps?magenta:green;
+            c.save(); c.translate(x,y);
+            for(let a=0;a<360;a+=5) {
+                c.save(); c.rotate((a-hdg)*deg);
+                line(0,-r,0,-r+(a%10?4:9));
+                if(a%30===0) text(({0:"N",90:"E",180:"S",270:"W"})[a]||a/10,0,24-r,15);
                 c.restore();
             }
-            c.rotate((read("GPS WP BEARING","degrees")-hdg)*Math.PI/180);
-            if (read("GPS IS ACTIVE FLIGHT PLAN","bool")) {
-                c.fillStyle="#ff54df"; c.fillRect(-2,-131,4,235);
-                text("▲",0,-100,23,"#ff54df");
+            c.save(); c.rotate((bug-hdg)*deg); text("▼",0,9-r,18,cyan); c.restore();
+            if(valid) {
+                c.save(); c.rotate((course-hdg)*deg);
+                const offset=clamp(read(gps?"GPS HSI NEEDLE":"NAV CDI:"+i)/127,1)*r*.45;
+                for(const n of [-2,-1,1,2]) box(n*r*.225-2,-2,4,4,"white");
+                line(0,-r*.72,0,-r*.32,color,3); text("▲",0,-r*.55,17,color);
+                line(offset,-r*.3,offset,r*.3,color,4); line(0,r*.32,0,r*.72,color,3);
+                c.restore();
             }
+            line(-13,0,13,0); line(0,-11,0,15); line(-5,11,5,11);
             c.restore();
-            text("✈",200,246,34);
-            text("GS "+Math.round(read("GPS GROUND SPEED","knots"))+" KT",200,437);
-            text("WIND "+heading(read("AMBIENT WIND DIRECTION","degrees"))+" / "+Math.round(read("AMBIENT WIND VELOCITY","knots")),200,475,20,cyan);
+            text(gps?"FMS":"VOR "+i,45,y-44,18,color);
+            text(valid?heading(course)+"°":"---",45,y-21,18,color);
+            text(heading(hdg)+"°",x,y-r-5,20);
+            text("HDG",354,y-44,16,cyan); text(heading(bug)+"°",354,y-21,18,cyan);
+        }
+        function pfd(i) {
+            const standby=i===3;
+            if(standby) { c.save(); c.scale(1,1.72); }
+            attitude(standby);
+            const baro=read("KOHLSMAN SETTING MB:"+i,"millibars");
+            const altitude=i===1?alt:read("INDICATED ALTITUDE:"+i,"feet");
+            tape(0,66,speed,10,31); tape(316,84,round(altitude/10)*10,100,25);
+            text(round(baro)+" HPA",346,275,16,cyan);
+            if(standby) { text("STBY",190,30,21); c.restore(); return; }
+            const mode=(items)=>items.find(([key])=>read("AUTOPILOT "+key,"bool"))?.[1]||"";
+            text(mode([["APPROACH HOLD","APP"],["NAV1 LOCK","NAV"],["HEADING LOCK","HDG"],["WING LEVELER","LVL"]]),82,28,20,green);
+            text(read("AUTOPILOT MASTER","bool")?"AP":read("AUTOPILOT FLIGHT DIRECTOR ACTIVE","bool")?"FD":"",191,28,20,green);
+            text(mode([["GLIDESLOPE ACTIVE","GS"],["ALTITUDE LOCK","ALT"],["VERTICAL HOLD","VS"],["AIRSPEED HOLD","IAS"]]),281,28,20,green);
+            text(round(read("AUTOPILOT ALTITUDE LOCK VAR","feet")),362,28,17,cyan);
+            const dh=local("DH"+i), ref=local("SPEED"+i);
+            if(ref) text(ref,25,28,15,cyan);
+            if(dh) text("DH "+dh,54,275,16,cyan);
+            if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && ra<=dh?amber:"white");
+            if(read("NAV HAS GLIDE SLOPE:"+i,"bool") && !read("GPS DRIVES NAV1","bool")) {
+                for(const y of [76,112,148,184,220]) box(301,y-2,5,4,"white");
+                text("◆",303,154+clamp(read("NAV GSI:"+i)/119,1)*72,18,green);
+            }
+            compass(191,394,99,i);
+            text("VS",348,443,16); text(round(read("VERTICAL SPEED","feet per minute")/10)*10,348,467,18,green);
+            text("GS "+round(read("GPS GROUND SPEED","knots")),48,467,16);
+        }
+        function mfd(i) {
+            const range=[20,40,80,160,320,5,10][local("RANGE"+i)];
+            if(local("SYS"+i)) {
+                text("ELECTRICAL",200,32,22,cyan);
+                for(const e of [1,2]) {
+                    const x=e===1?98:302;
+                    text("DC BUS "+e,x,77,18);
+                    text(read("ELECTRICAL MAIN BUS VOLTAGE:"+e,"volts").toFixed(1)+" V",x,111,25,bus(e)?green:amber);
+                    text("BAT "+read("ELECTRICAL BATTERY VOLTAGE:"+e,"volts").toFixed(1),x,152,20);
+                    text(read("GENERAL ENG GENERATOR ACTIVE:"+e,"bool")?"GEN ON":"GEN OFF",x,190,21,read("GENERAL ENG GENERATOR ACTIVE:"+e,"bool")?green:amber);
+                }
+                text("LANDING GEAR",200,246,19,cyan);
+                ["LEFT","CENTER","RIGHT"].forEach((leg,j)=>{
+                    const v=read("GEAR "+leg+" POSITION","percent");
+                    text(leg,70+j*130,284,18); text(v>99?"DOWN":v<1?"UP":"TRANSIT",70+j*130,319,21,v>99?green:amber);
+                });
+            } else {
+                text("NAV",44,29,20,green); text(range+" NM",349,29,18,cyan);
+                compass(200,201,137,i);
+                if(active) {
+                    const distance=read("GPS WP DISTANCE","nautical miles");
+                    const bearing=(read("GPS WP BEARING","degrees")-hdg)*deg;
+                    const id=read("GPS WP NEXT ID","string");
+                    text(id,132,29,18,magenta); text(distance.toFixed(1),246,29,18);
+                    if(distance<=range) {
+                        const x=200+Math.sin(bearing)*distance*135/range, y=201-Math.cos(bearing)*distance*135/range;
+                        text("◇",x,y,22,magenta); text(id,x,y-16,15,magenta);
+                    }
+                }
+                text("GS "+round(read("GPS GROUND SPEED","knots")),52,336,17);
+                text(heading(read("AMBIENT WIND DIRECTION","degrees"))+"/"+round(read("AMBIENT WIND VELOCITY","knots")),346,336,17,cyan);
+            }
+            line(9,357,390,357);
+            if(i===1) {
+                ["AILERON","ELEVATOR","RUDDER"].forEach((k,j)=>{
+                    const y=393+j*44;
+                    text(k,74,y,18); line(158,y-6,375,y-6);
+                    line(266,y-14,266,y+2);
+                    box(263+100*clamp(read(k+" POSITION","position"),1),y-16,6,20,green);
+                });
+            } else {
+                text("HYDRAULIC   PSI",200,399,21,cyan);
+                for(const e of [1,2]) {
+                    const psi=round(read("HYDRAULIC PRESSURE:"+e,"psi"));
+                    text("SYS "+e,100*e*2-100,438,17);
+                    text(psi,100*e*2-100,477,27,psi?green:amber);
+                }
+            }
         }
         function engines() {
-            text("ENGINE",200,35,25,cyan);
-            const rows=[["TRQ","TURB ENG MAX TORQUE PERCENT","percent"],["NP","PROP RPM","rpm"],
-                ["ITT","TURB ENG ITT","celsius"],["NH","TURB ENG N2","percent"],
-                ["FF","ENG FUEL FLOW PPH","pounds per hour"],["OIL","ENG OIL PRESSURE","psi"]];
-            rows.forEach(([label,v,u],i)=>{
-                text(label,200,85+48*i,22);
-                for (let e=1;e<=2;e++) text(Math.round(read(v+":"+e,u)),e===1?69:331,85+48*i,30,green);
-            });
-            text("FUEL "+Math.round(read("FUEL TOTAL QUANTITY WEIGHT","pounds"))+" LB",200,384,23,cyan);
-            text("FLAPS "+Math.round(flaps),96,435);
-            text(gear>99?"DOWN":gear<1?"UP":"TRANSIT",305,435,22,gear>99?green:amber);
-            if (read("STALL WARNING","bool")) text("STALL",200,485,26,"red");
-            else if (read("BRAKE PARKING POSITION","bool")) text("PARK BRAKE",200,485,22,amber);
+            function dial(x,y,r,v,scale) {
+                c.save(); c.translate(x,y);
+                c.beginPath(); c.arc(0,0,r,.75*Math.PI,2.25*Math.PI);
+                c.strokeStyle="white"; c.lineWidth=2; c.stroke();
+                c.rotate(-135*deg);
+                for(let j=0;j<=10;j++) {
+                    line(0,-r,0,6-r); c.rotate(27*deg);
+                }
+                c.rotate((270*Math.min(1,Math.max(0,v/scale))-297)*deg);
+                line(0,-r,0,-10,green,4); c.restore();
+                text(round(v),x,y+15,r>40?25:20,green);
+            }
+            for(const e of [1,2]) {
+                const x=e===1?131:269, edge=e===1?40:360;
+                const value=(key,u)=>read(key+":"+e,u);
+                dial(x,63,51,value("TURB ENG MAX TORQUE PERCENT","percent"),120);
+                dial(edge,69,34,value("TURB ENG N2","percent"),110);
+                dial(x,177,51,value("PROP RPM","rpm"),1200);
+                dial(x,291,51,value("TURB ENG ITT","celsius"),1000);
+                text("NH",edge,27,18); text("FF LB/H",edge,148,15);
+                text(round(value("ENG FUEL FLOW PPH","pounds per hour")),edge,178,21,green);
+                text("NL",edge,245,17); text(round(value("TURB ENG N1","percent")),edge,275,21,green);
+                text(round(value("ENG OIL PRESSURE","psi")),edge,361,23,green);
+                text(round(value("ENG OIL TEMPERATURE","celsius")),edge,397,23,green);
+            }
+            ["TRQ","NP","ITT"].forEach((label,j)=>text(label,200,30+114*j,17,cyan));
+            text("OIL PRESS   PSI",200,361,19); text("OIL TEMP   °C",200,397,19);
+            text("FUEL "+round(read("FUEL TOTAL QUANTITY WEIGHT","pounds"))+" LB",140,434,21,cyan);
+            text("SAT "+round(read("AMBIENT TEMPERATURE","celsius"))+"°",334,434,18);
+            text("FLAPS "+round(flaps),77,473,18);
+            text(gear>99?"DOWN":gear<1?"UP":"TRANSIT",327,473,20,gear>99?green:amber);
+            if(read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
+            else if(read("BRAKE PARKING POSITION","bool")) text("PARK BRAKE",200,473,18,amber);
+        }
+        function clock(i) {
+            const time=read(local("TIME"+i)?"E:LOCAL TIME":"E:ZULU TIME","seconds");
+            const pad=n=>String(Math.floor(n)%60).padStart(2,"0");
+            text(pad(time/3600)+":"+pad(time/60),805,i===1?609:662,19,green);
+            text(pad(time),805,i===1?635:688,18,green);
+        }
+        function primary() {
+                for(const i of [1,2]) if(bus(i)) {
+                    screen(2,i===1?0:515,401,i===1?513:509,()=>pfd(i),"PFD"+i);
+                    screen(405,i===1?1:471,364,i===1?468:464,()=>mfd(i),"MFD"+i);
+                    clock(i);
+                }
+                screen(772,1,242,312,engines,"ED");
+                screen(843,589,178,178,()=>pfd(3));
+        }
+        function fms(i) {
+            const field=(label,value,x,y)=>{
+                text(label,x,y,22,cyan); text(value,x,y+37,30,green);
+            };
+            text("NAV "+i,200,47,32);
+            if(active) {
+                field("FROM",read("GPS WP PREV ID","string")||"-----",93,109);
+                field("TO",read("GPS WP NEXT ID","string"),302,109);
+                field("BRG",heading(read("GPS WP BEARING","degrees"))+"°",93,209);
+                field("DIST NM",read("GPS WP DISTANCE","nautical miles").toFixed(1),302,209);
+                field("DTK",heading(read("GPS WP DESIRED TRACK","degrees"))+"°",93,309);
+                const sec=Math.max(0,round(read("GPS WP ETE","seconds")));
+                field("ETE M:S",Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0"),302,309);
+            } else {
+                text("NO ACTIVE LEG",200,158,29,amber);
+                field("LAT",read("PLANE LATITUDE","degrees").toFixed(3),97,280);
+                field("LON",read("PLANE LONGITUDE","degrees").toFixed(3),301,280);
+            }
+            field("GS KT",round(read("GPS GROUND SPEED","knots")),93,420);
+            field("TRK",heading(read("GPS GROUND MAGNETIC TRACK","degrees"))+"°",302,420);
+        }
+        function radio(i) {
+            line(200,0,200,510,cyan);
+            for(const e of [1,2]) {
+                const x=e===1?100:300;
+                for(const [j,k] of ["COM","NAV"].entries()) {
+                    const y=30+j*128;
+                    text((j?"VOR":"VHF")+e,x,y,23);
+                    text(read(k+" ACTIVE FREQUENCY:"+e,"MHz").toFixed(j?2:3),x,y+44,36,green);
+                    text(read(k+" STANDBY FREQUENCY:"+e,"MHz").toFixed(j?2:3),x,y+83,31,cyan);
+                }
+            }
+            for(const y of [128,256,384]) line(0,y,400,y,cyan);
+            text("ADF1",100,292,24);
+            text(read("ADF ACTIVE FREQUENCY:1","KHz").toFixed(1),100,346,34,green);
+            text("DME"+i,300,292,24);
+            text(read("NAV HAS DME:"+i,"bool")?read("NAV DME:"+i,"nautical miles").toFixed(1):"---",300,346,33,green);
+            text("AUDIO",100,427,24);
+            text(read("COM TRANSMIT:1","bool")?"VHF1":read("COM TRANSMIT:2","bool")?"VHF2":"---",100,479,32,green);
+            text("ATC",300,427,24);
+            text(String(round(read("TRANSPONDER CODE:1"))).padStart(4,"0"),300,479,35,green);
+        }
+        function guidance() {
+            // Glareshield switch faces on the second atlas, in texture pixels.
+            for(const [label,key,x,y] of [
+                ["AP","MASTER",174,209],["YD","YAW DAMPER",242,208],
+                ["HDG","HEADING LOCK",309,209],["NAV","NAV1 LOCK",267,289],
+                ["ALT","ALTITUDE LOCK",231,366],["VS","VERTICAL HOLD",299,368]
+            ]) {
+                text(label,x,y+7,21);
+                if(read("AUTOPILOT "+key,"bool")) box(x-19,y-25,38,6,green);
+            }
         }
         switch (Number(this.urlConfig.index)) {
             case 1:
-                screen(2,0,401,513,pfd); screen(2,515,401,509,pfd);
-                screen(405,1,364,468,mfd); screen(405,471,364,464,mfd);
-                screen(772,1,242,312,engines);
+                primary();
                 break;
             case 2:
-                screen(2,728,243,293,pfd);
-                screen(295,728,474,293,engines);
+                guidance();
                 break;
             case 3:
-                for (const x of [620,821]) screen(x,593,199,203,()=>{
-                    text("ACTIVE LEG",200,52,32,cyan);
-                    text(read("GPS WP NEXT ID","string") || "NO ROUTE",200,160,36,green);
-                    text(read("GPS WP DISTANCE","nautical miles").toFixed(1)+" NM",200,264,32);
-                    text("BRG "+heading(read("GPS WP BEARING","degrees")),200,356,32);
-                    text("GS "+Math.round(read("GPS GROUND SPEED","knots")),200,438,28);
-                });
-                break;
-            case 4:
-                text(Math.round(speed),226,500,54,green);
-                text(heading(hdg),512,190,50,green);
-                text(Math.round(alt),800,500,54,green);
+                if(bus(1)) {
+                    screen(5,2,250,165,()=>fms(1));
+                    screen(821,593,200,203,()=>radio(1));
+                }
+                if(bus(2)) {
+                    screen(264,2,249,165,()=>fms(2));
+                    screen(620,593,200,203,()=>radio(2));
+                }
                 break;
         }
     }

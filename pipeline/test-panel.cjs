@@ -1,13 +1,17 @@
-// Exercise the actual gauge with simulator inputs and a recording canvas.
+// Exercise the packaged instrument with independent buses and simulator inputs.
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 let Panel, now = 0, labels = [];
 const sim = new Map([
-    ["ELECTRICAL MAIN BUS VOLTAGE:1",28],["AIRSPEED INDICATED",137],
-    ["GPS WP NEXT ID","FIX"],["PROP RPM:1",1020],["PROP RPM:2",850],
-    ["GEAR TOTAL PCT EXTENDED",100],["INDICATED ALTITUDE",12340]
+    ["ELECTRICAL MAIN BUS VOLTAGE:1",28],["ELECTRICAL MAIN BUS VOLTAGE:2",28],
+    ["AIRSPEED INDICATED",137],["GPS IS ACTIVE WAY POINT",1],["GPS WP NEXT ID","FIX"],
+    ["PROP RPM:1",1020],["PROP RPM:2",850],["GEAR TOTAL PCT EXTENDED",100],
+    ["INDICATED ALTITUDE",12340],["INDICATED ALTITUDE:2",12350],["INDICATED ALTITUDE:3",12360],
+    ["KOHLSMAN SETTING MB:1",1013],["KOHLSMAN SETTING MB:2",1002],
+    ["COM ACTIVE FREQUENCY:1",121.5],["NAV STANDBY FREQUENCY:2",112.75],
+    ["TRANSPONDER CODE:1",435],["E:ZULU TIME",3661],["GPS WP ETE",182]
 ]);
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8"), {
@@ -16,23 +20,38 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     registerInstrument: (_,cls)=>Panel=cls,
     SimVar: {GetSimVarValue:key=>sim.get(key) ?? 0}
 });
-const ctx = new Proxy({fillText:t=>labels.push(t)}, {get:(o,k)=>o[k]||(()=>{})});
-for(const [index, expected] of [[1,["137","1020","850","DOWN"]],[2,["ENGINE"]],[3,["FIX"]],[4,["12340"]]]) {
-    const p = new Panel();
-    p.urlConfig = {index};
-    p.ctx = ctx;
-    labels = [];
-    p.Update();
-    for (const value of expected) assert(labels.includes(value), value);
-    assert(!labels.includes("NaN"));
-    sim.set("ELECTRICAL MAIN BUS VOLTAGE:1",0);
-    now += 100;
-    labels = [];
-    p.Update();
+function check(index,expected,absent=[]) {
+    const p=new Panel();
+    p.urlConfig={index};
+    let depth=0;
+    p.ctx=new Proxy({
+        save(){depth++;},restore(){assert(depth-->0);},
+        fillText(t){labels.push(t);}
+    },{get:(o,k)=>o[k]||((...args)=>args.forEach(v=>assert(Number.isFinite(v),String(k))))});
+    function draw() {
+        labels=[]; now+=100; p.Update();
+        assert.equal(depth,0);
+        assert(!labels.some(t=>/NaN|undefined|Infinity/.test(t)));
+        for(const v of expected) assert(labels.includes(v),"Missing "+v);
+        for(const v of absent) assert(!labels.includes(v),"Unexpected "+v);
+    }
+    draw();
+    const keys=[1,2].map(i=>"ELECTRICAL MAIN BUS VOLTAGE:"+i);
+    const volts=keys.map(k=>sim.get(k));
+    keys.forEach(k=>sim.set(k,0));
+    labels=[]; now+=100; p.Update();
     assert.equal(labels.length,0);
-    sim.set("ELECTRICAL MAIN BUS VOLTAGE:1",28);
-    now += 100;
-    p.Update();
-    assert(labels.length>0);
+    keys.forEach((k,i)=>sim.set(k,volts[i]));
+    draw();
 }
-console.log("Four Q400 panel sheets passed display and power cycle checks.");
+check(1,["137","1020","850","DOWN","12340","12350","12360","1013 HPA","1002 HPA","01:01","STBY"]);
+check(2,["AP","HDG","VS"],["ENGINE"]);
+check(3,["NAV 1","NAV 2","FIX","3:02","121.500","112.75","0435"]);
+check(4,[],["12340"]);
+sim.set("ELECTRICAL MAIN BUS VOLTAGE:1",17);
+sim.set("L:BSB_Q4_SYS2",1);
+sim.set("STALL WARNING",1);
+check(1,["ELECTRICAL","12350","STALL"],["12340","1013 HPA"]);
+sim.set("GPS IS ACTIVE WAY POINT",0);
+check(3,["NO ACTIVE LEG","NAV 2"],["FIX","NAV 1"]);
+console.log("Q400 display, split bus, route, alert and power cycle checks passed.");
