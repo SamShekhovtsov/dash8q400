@@ -102,6 +102,57 @@ selector('PED_ED_BRT','ED',10)
 bind('MAIN_STBY_QNH_KNOB_ANGLE', '(A:KOHLSMAN SETTING MB:3, Millibars) 20 % 20 /',
      '3 (>K:KOHLSMAN_INC)', '3 (>K:KOHLSMAN_DEC)')
 
+# Native MSFS controls. A single bleed manifold is shared by both engine feeds.
+for key, variable, event in [
+    ('OHD_DC_CNTRL_PNL_EXTPWR_SW','EXTERNAL POWER ON:1','TOGGLE_EXTERNAL_POWER'),
+    ('OHD_EXT_LT_LOGO_SW','LIGHT LOGO','LOGO_LIGHTS_TOGGLE'),
+    ('OHD_EXT_LT_WING_SW','LIGHT WING','WING_LIGHTS_TOGGLE'),
+    ('OHD_PNL_LIGHTS_DOME_SW','LIGHT CABIN:1','TOGGLE_CABIN_LIGHTS'),
+    ('OHD_PNL_LIGHTS_STORM_SW','LIGHT PANEL','PANEL_LIGHTS_TOGGLE'),
+    ('OHD_EMER_LT_FASTEN_BELTS_SW','CABIN SEATBELTS ALERT SWITCH','CABIN_SEATBELTS_ALERT_SWITCH_TOGGLE'),
+    ('OHD_EMER_LT_NO_SMOKING_SW','CABIN NO SMOKING ALERT SWITCH','CABIN_NO_SMOKING_ALERT_SWITCH_TOGGLE'),
+    ('OHD_AICE_AFRAME_MODE_KNOB_ANGLE','STRUCTURAL DEICE SWITCH','TOGGLE_STRUCTURAL_DEICE'),
+    ('OHD_AICE_AFRAME_PROPTIMER_KNOB_ANGLE','PROP DEICE SWITCH:1','TOGGLE_PROPELLER_DEICE'),
+    ('OHD_AICE_ENG_INTAKE_REF_SW','ENG ANTI ICE:1','ANTI_ICE_TOGGLE'),
+    ('OHD_CAB_MAN_OFF_SW','PRESSURIZATION DUMP SWITCH','PRESSURIZATION_PRESSURE_DUMP_SWITCH'),
+    ('GS_ANTISKID_SW','ANTISKID BRAKES ACTIVE','ANTISKID_BRAKES_TOGGLE'),
+    ('GS_SPOILERS_SW','SPOILERS ARMED','SPOILERS_ARM_TOGGLE'),
+    ('MAIN_ALTERNATE_STATIC_POS','ALTERNATE STATIC SOURCE OPEN','ALTERNATE_STATIC_SRC_TOGGLE'),
+]:
+    switch(key,variable,event)
+
+bind('OHD_WSHIELD_HEAT_KNOB_ANGLE','(A:WINDSHIELD DEICE SWITCH, Bool)',
+     '1 (>K:WINDSHIELD_DEICE_ON)','1 (>K:WINDSHIELD_DEICE_OFF)')
+bind('OHD_CAB_ALT_LDG_ALT_KNOB','(A:PRESSURIZATION CABIN ALTITUDE GOAL, Feet) 14000 /',
+     '1 (>K:PRESSURIZATION_PRESSURE_ALT_INC)','1 (>K:PRESSURIZATION_PRESSURE_ALT_DEC)')
+bind('OHD_PRESSPNL_LDGALT_IND_ANGLE','(A:PRESSURIZATION CABIN ALTITUDE GOAL, Feet) 14000 /')
+bind('OHD_PRESSCOMP_CABALT_IND_ANGLE','(A:PRESSURIZATION CABIN ALTITUDE, Feet) 50000 /')
+bind('OHD_PRESSCOMP_RATE_IND_ANGLE','(A:PRESSURIZATION CABIN ALTITUDE RATE, Feet per minute) 6000 / 0.5 +')
+bind('OHD_PRESSCOMP_DIFF_IND_ANGLE','(A:PRESSURIZATION PRESSURE DIFFERENTIAL, Psi) 10 /')
+bind('OHD_AIR_COND_BLEED_KNOB','(A:BLEED AIR SOURCE CONTROL, Enum) 3 /',
+     '1 (>K:BLEED_AIR_SOURCE_CONTROL_INC)','1 (>K:BLEED_AIR_SOURCE_CONTROL_DEC)')
+for i in (1,2):
+    closed = f'L:BSB_Q4_BLEED_CLOSED{i}, Bool'
+    bind(f'OHD_AIR_COND_BLEED{i}_SW', f'({closed}) !',
+         f'({closed}) ! (>{closed}) ({closed}) (L:BSB_Q4_BLEED_CLOSED{3-i}, Bool) and '
+         'if{ 1 } els{ 3 } (>K:BLEED_AIR_SOURCE_CONTROL_SET)')
+    bind(f'GS_CRS{i}_KNOB_ANGLE', f'(A:NAV OBS:{i}, Degrees) 360 /',
+         f'1 (>K:VOR{i}_OBI_INC)', f'1 (>K:VOR{i}_OBI_DEC)')
+    bind(f'GS_NAV{i}_KNOB_ANGLE', f'(A:NAV STANDBY FREQUENCY:{i}, MHz) 1 %',
+         f'1 (>K:NAV{i}_RADIO_FRACT_INC)', f'1 (>K:NAV{i}_RADIO_FRACT_DEC)')
+for part, tuning in [('HI','WHOLE'),('LOW','FRACT')]:
+    bind('PED_COM1_FREQ_'+part, '(A:COM STANDBY FREQUENCY:1, MHz) 10 % 10 /',
+         f'1 (>K:COM_RADIO_{tuning}_INC)',f'1 (>K:COM_RADIO_{tuning}_DEC)')
+for trim, key in [('AILERON','PED_TRIM_AILERON_SW'),('RUDDER','PED_TRIM_RUDDER_KNOB')]:
+    pos=f'(A:{trim} TRIM PCT, Percent Over 100) 0.5 * 0.5 +'
+    bind(key,pos,f'1 (>K:{trim}_TRIM_RIGHT)',f'1 (>K:{trim}_TRIM_LEFT)')
+    bind(f'Q400_{trim}_TRIM_IND_ANGLE',pos)
+bind('Q400_ELEVATOR_TRIM_IND_ANGLE','(A:ELEVATOR TRIM PCT, Percent Over 100) 0.5 * 0.5 +')
+bind('GS_PITCH_WHEEL_ANGLE','(A:AUTOPILOT VERTICAL HOLD VAR, Feet per minute) 8000 / 0.5 +',
+     '1 (>K:AP_VS_VAR_INC)','1 (>K:AP_VS_VAR_DEC)')
+toggle('OHD_EMER_LT_CAUT_TEST_SW','LAMP_TEST')
+toggle('OHD_PFD_ALT_UNITS_SW','METRIC')
+
 def apply(path):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     xml = path.with_suffix('.xml')
@@ -152,6 +203,9 @@ def apply(path):
                              f'MAIN_INDX{i}_DH_KNOB_ANGLE',f'MAIN_INDX{i}_SPDBUG_KNOB_ANGLE'])
     if required-used:
         raise ValueError(f'Missing critical animations {required-used}')
+    record['unboundAnimationKeys'] = sorted({
+        re.sub(r'_\d+$','',a['extras']['legacyAnimationNames'][0].removeprefix('custom_anim_'))
+        for a in data['animations']} - used)
     ET.indent(model)
     model.write(xml, encoding='utf-8', xml_declaration=True)
     record['unboundModelXmlSha256'] = source['sha256']

@@ -2,7 +2,7 @@
 
 Development sources for the BeyondSkyBlue aircraft. Use the dash8q400 profile of the BeyondSkyBlue continuous build service. The service checks out both Git commits, fingerprints the original aircraft, regenerates both animated models and validates their glTF resources. The model files in this checkout are historical authoring previews. The service replaces them in the isolated workspace.
 
-The SDK EFB API is bundled from the installed MSFS24 SDK during the build. The flight desk shows live mass, fuel, estimated endurance and configuration checks. The cockpit uses three active HTML texture sheets. The fourth legacy sheet is blank pending identification of the HUD projection surface. There is no custom FMS route editor yet.
+The SDK EFB API is bundled from the installed MSFS24 SDK during the build. The flight desk shows live mass, fuel, estimated endurance and configuration checks. The fourth instrument renders the captain HUD on a separate collimated combiner. Select HUD on the captain PFD to toggle it. The initial geometry is based on the pilot camera and needs in-sim alignment checks.
 
 ## Cockpit checks in the simulator
 
@@ -11,7 +11,9 @@ Run `node pipeline/test-panel.cjs` for the offline checks. These use synthetic S
 - Energize the DC buses. Verify the PFDs, MFDs, clocks, navigation and radio displays on their respective sides. The engine and standby displays should remain available with either side powered.
 - Change all three barometer settings independently. Verify the speed reference, decision height, heading, course, flight director, radio altitude and selected altitude against simulator values.
 - Change MFD mode to inspect electrical and gear status. The lower strips show control positions on the left and hydraulic pressures on the right. Test map range and individual dimmers.
-- Load a simulator flight plan. Check the active leg, then click the right or left half of either FMS display to cycle through navigation, position and fuel pages independently. Endurance and next-leg fuel estimates assume constant current flow and exclude reserves.
+- Load a simulator flight plan. Check the active leg, then click the right or left half of either FMS display to cycle through navigation, position, fuel and flight plan pages independently. On FPL, use the top arrows to leave the page. Endurance and next-leg fuel estimates assume constant current flow and exclude reserves.
+- On FPL, select SYNC. Use TYPE to enter a unique facility identifier, then DONE. FROM and TO set the endpoints. UP and DN select a leg. INS inserts before it, DEL removes an enroute leg, DTO starts direct-to and CXL cancels direct-to. Review the pending edit, then EXEC or CLR. Verify the result against the simulator. Ambiguous identifiers are rejected. Procedure selection, airways, constraints, holds and vertical path planning still require separate avionics work.
+- Check the shared bleed source, cabin pressure, trim, anti-ice, external power and light controls with the simulator's variable inspector. The two bleed switches drive a shared native manifold. Electrical loads and cabin pressure parameters are initial estimates. Each build records unmatched animation groups in its model provenance files.
 - On each radio screen, use the wheel on the left or right half of a VHF or VOR cell for whole or fractional tuning. Click the cell to transfer standby to active. Check each simulator radio for the expected change.
 - Test AP, yaw damper, heading, NAV, ALT and VS on the guidance panel. Confirm actual mode changes in the simulator. Display clicks depend on cockpit UV hit testing and remain unverified in MSFS2024.
 

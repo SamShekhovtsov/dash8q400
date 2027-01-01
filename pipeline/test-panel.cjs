@@ -49,6 +49,12 @@ function check(index,expected,absent=[]) {
 check(1,["137","1020","850","DOWN","12340","12350","12360","1013 HPA","1002 HPA","01:01","STBY"]);
 check(2,["AP","HDG","VS"],["ENGINE"]);
 check(3,["NAV 1","NAV 2","FIX","3:02","121.500","112.75","0435"]);
+sim.set("L:BSB_Q4_METRIC",1);
+sim.set("L:BSB_Q4_LAMP_TEST",1);
+check(1,["3761 M","TEST"]);
+sim.set("L:BSB_Q4_LAMP_TEST",0);
+sim.set("PRESSURIZATION CABIN ALTITUDE",11000);
+check(1,["CABIN ALT"]);
 check(4,["12340","137","IAS","ALT"]);
 const hud=new Panel();
 hud.urlConfig={index:1};

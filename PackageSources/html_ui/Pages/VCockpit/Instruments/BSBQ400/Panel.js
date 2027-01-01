@@ -320,6 +320,7 @@ class BSBQ400Panel extends BaseInstrument {
             const dh=local("DH"+i), ref=local("SPEED"+i);
             if(ref) text(ref,25,28,15,cyan);
             if(dh) text("DH "+dh,54,275,16,cyan);
+            if(local("METRIC")) text(round(altitude*.3048)+" M",265,63,16,cyan);
             if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && ra<=dh?amber:"white");
             if(read("NAV HAS GLIDE SLOPE:"+i,"bool") && !read("GPS DRIVES NAV1","bool")) {
                 for(const y of [76,112,148,184,220]) box(301,y-2,5,4,"white");
@@ -412,7 +413,9 @@ class BSBQ400Panel extends BaseInstrument {
             text("SAT "+round(read("AMBIENT TEMPERATURE","celsius"))+"°",334,434,18);
             text("FLAPS "+round(flaps),77,473,18);
             text(gear>99?"DOWN":gear<1?"UP":"TRANSIT",327,473,20,gear>99?green:amber);
-            if(read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
+            if(local("LAMP_TEST")) text("TEST",200,473,22,amber);
+            else if(read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
+            else if(read("PRESSURIZATION CABIN ALTITUDE","feet")>10000) text("CABIN ALT",200,473,18,"red");
             else if(read("BRAKE PARKING POSITION","bool")) text("PARK BRAKE",200,473,18,amber);
         }
         function clock(i) {
