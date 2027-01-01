@@ -245,3 +245,34 @@ function systemTests() {
     console.log("Q400 transfer, recorder and environmental checks passed.");
 }
 systemTests();
+function radarTests() {
+    const calls=[], handlers={};
+    let Radar,ready,frames=0;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,
+        "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8")+"\nexpose(Q400Weather);",{
+        BaseInstrument:class {},registerInstrument(){},expose:cls=>Radar=cls,
+        performance:{now:()=>100},Image:class {set src(url){this.onload();}},
+        RegisterViewListener:(name,callback)=>{
+            ready=callback;
+            return {on:(k,v)=>handlers[k]=v,off:k=>delete handlers[k],trigger(){}};
+        },
+        EWeatherRadar:{HORIZONTAL:1},Coherent:{call:(...a)=>calls.push(a)}
+    });
+    const radar=new Radar(1),ctx=new Proxy({drawImage(){frames++;}},{get:(o,k)=>o[k]||(()=>{})});
+    const draw=(time,range=10)=>radar.draw(ctx,time,()=>45,range,0,0);
+    assert.equal(draw(0),"WX WAIT");
+    ready(); handlers.MapBinded({friendlyName:radar.name},99);
+    draw(50);
+    assert.equal(calls.at(-1)[3],18520);
+    handlers.MapUpdated(98,"wrong");
+    assert.equal(draw(100),"WX WAIT");
+    handlers.MapUpdated(99,"rain");
+    assert.equal(draw(150),"WX");
+    assert.equal(draw(3200),"WX WAIT");
+    assert.equal(draw(3300,20),"WX WAIT");
+    assert.equal(draw(12000,20),"WX FAIL");
+    assert.equal(frames,1);
+    assert(!handlers.MapUpdated);
+    console.log("Q400 radar binding, range, stale image and shutdown checks passed.");
+}
+radarTests();

@@ -533,6 +533,95 @@ class Q400Route {
         });
     }
 }
+// The SDK supplies the horizontal precipitation raster in aircraft coordinates.
+// Use independent maps for the two range selectors. Never extrapolate returns.
+class Q400Weather {
+    constructor(i) {
+        this.name="BSBQ400_WXR_"+i;
+    }
+    close() {
+        const listener=this.listener;
+        this.listener=null;
+        if(listener) {
+            listener.off("MapBinded",this.bound);
+            listener.off("MapUpdated",this.updated);
+            listener.trigger("JS_UNBIND_BINGMAP",this.name);
+        }
+        this.uid=this.image=this.config=null;
+        this.started=null;
+    }
+    send(key,...args) {
+        const token=this.listener;
+        Promise.resolve(Coherent.call(key,this.uid,...args)).catch(()=>{
+            if(token===this.listener) this.failed=true;
+        });
+    }
+    open(now) {
+        this.started=now;
+        this.failed=false;
+        const listener=this.listener=RegisterViewListener("JS_LISTENER_MAPS",()=>{
+            if(listener!==this.listener) return;
+            listener.on("MapBinded",this.bound);
+            listener.on("MapUpdated",this.updated);
+            listener.trigger("JS_BIND_BINGMAP",this.name,0);
+        });
+        this.bound=(binder,uid)=>{
+            if(listener!==this.listener || binder.friendlyName!==this.name) return;
+            this.uid=uid;
+            this.config=this.image=null;
+            this.send("SHOW_MAP",true);
+            this.send("SET_MAP_RESOLUTION",512,512);
+            this.send("SET_MAP_HEIGHT_COLORS",[0,0,0]);
+            this.send("SET_MAP_CLEAR_COLOR",0);
+            this.send("SHOW_MAP_WEATHER",EWeatherRadar.HORIZONTAL,Math.PI*2/3);
+        };
+        this.updated=(uid,src)=>{
+            if(uid!==this.uid || !src || !this.config || listener!==this.listener) return;
+            const config=this.config, image=new Image();
+            image.onload=()=>{
+                if(listener!==this.listener || this.config!==config || uid!==this.uid) return;
+                this.image=image;
+                this.timestamp=performance.now();
+            };
+            image.src=src;
+        };
+    }
+    draw(c,now,read,range,gain,dim) {
+        if(typeof RegisterViewListener!=="function" || typeof EWeatherRadar==="undefined" ||
+           typeof Image==="undefined" || typeof Coherent==="undefined") return "WX N/A";
+        if(!this.listener) this.open(now);
+        if(this.failed || now-(this.image?this.timestamp:this.started)>8000) {
+            this.close();
+            return "WX FAIL";
+        }
+        if(this.uid==null) return "WX WAIT";
+        const config=range+"/"+gain;
+        if(config!==this.config) {
+            this.config=config;
+            this.started=now;
+            this.image=null;
+            this.next=0;
+            const factor=Math.pow(2,-gain/5);
+            this.send("SET_MAP_WEATHER_RADAR_COLORS",[0,0xff008800,0xff0088ff,0xff0000ff],
+                [.5,2.75,12.5,12.5].map(rate=>rate*factor));
+        }
+        if(now>=this.next) {
+            this.next=now+250;
+            const lat=read("PLANE LATITUDE","degrees"),long=read("PLANE LONGITUDE","degrees");
+            if(!Number.isFinite(lat+long)) { this.close(); return "WX FAIL"; }
+            this.send("SET_MAP_PARAMS",{lat,long},range*1852);
+        }
+        if(!this.image || now-this.timestamp>3000) return "WX WAIT";
+        c.save();
+        c.globalAlpha*=1-dim/10;
+        c.beginPath(); c.moveTo(200,201);
+        c.arc(200,201,118,-5*Math.PI/6,-Math.PI/6);
+        c.closePath(); c.clip();
+        c.drawImage(this.image,82,83,236,236);
+        c.restore();
+        return "WX";
+    }
+}
 class BSBQ400Panel extends BaseInstrument {
     get templateID() { return "BSBQ400Panel"; }
     get guidanceKeys() {
@@ -578,6 +667,10 @@ class BSBQ400Panel extends BaseInstrument {
             return send(prefix+"_RADIO_"+part+(wheel<0?"_INC":"_DEC"));
         }
     }
+    disconnectedCallback() {
+        if(this.weather) for(const radar of this.weather) radar?.close();
+        super.disconnectedCallback?.();
+    }
     connectedCallback() {
         super.connectedCallback();
         if(Number(this.urlConfig.index)===3 && !this.route) {
@@ -617,6 +710,10 @@ class BSBQ400Panel extends BaseInstrument {
             this.systems.update(now,read,(...args)=>SimVar.SetSimVarValue(...args));
         }
         const systems=this.systems;
+        const weather=this.weather??(this.weather=[]);
+        if(systems) for(const i of [1,2]) {
+            if(!bus(i) || read("L:BSB_Q4_SYS"+i) || read("L:BSB_Q4_RADAR")<2) weather[i]?.close();
+        }
         if(Number(this.urlConfig.index)===4) c.clearRect(0,0,1024,1024);
         else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
         if (!bus(1) && !bus(2)) {
@@ -828,6 +925,12 @@ class BSBQ400Panel extends BaseInstrument {
                 });
             } else {
                 text("NAV",44,29,20,green); text(range+" NM",349,29,18,cyan);
+                if(local("RADAR")) {
+                    const radar=weather[i]??(weather[i]=new Q400Weather(i));
+                    const state=local("RADAR")===1?"WX STBY":
+                        radar.draw(c,now,read,range,local("GAIN"),local("WX_DIM"+i));
+                    text(state,47,66,15,state==="WX"?green:amber);
+                }
                 compass(200,201,120,i);
                 if(active) {
                     const distance=read("GPS WP DISTANCE","nautical miles");
