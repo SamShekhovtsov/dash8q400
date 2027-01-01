@@ -319,9 +319,10 @@ class BSBQ400Panel extends BaseInstrument {
             text(round(read("AUTOPILOT ALTITUDE LOCK VAR","feet")),362,28,17,cyan);
             const dh=local("DH"+i), ref=local("SPEED"+i);
             if(ref) text(ref,25,28,15,cyan);
-            if(dh) text("DH "+dh,54,275,16,cyan);
+            const mda=local("MDA"+i);
+            if(dh) text((mda?"MDA ":"DH ")+dh,54,275,16,cyan);
             if(local("METRIC")) text(round(altitude*.3048)+" M",265,63,16,cyan);
-            if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && ra<=dh?amber:"white");
+            if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && (mda?altitude:ra)<=dh?amber:"white");
             if(read("NAV HAS GLIDE SLOPE:"+i,"bool") && !read("GPS DRIVES NAV1","bool")) {
                 for(const y of [76,112,148,184,220]) box(301,y-2,5,4,"white");
                 text("◆",303,154+clamp(read("NAV GSI:"+i)/119,1)*72,18,green);

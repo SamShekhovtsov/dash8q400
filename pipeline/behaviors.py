@@ -153,6 +153,37 @@ bind('GS_PITCH_WHEEL_ANGLE','(A:AUTOPILOT VERTICAL HOLD VAR, Feet per minute) 80
 toggle('OHD_EMER_LT_CAUT_TEST_SW','LAMP_TEST')
 toggle('OHD_PFD_ALT_UNITS_SW','METRIC')
 
+switch('lever_parking_brake','BRAKE PARKING POSITION','PARKING_BRAKES')
+bind('Q400_STEERING_TILLER','(A:RUDDER POSITION, Position) 0.5 * 0.5 +')
+bind('PLANE_HEADING_DEGREES_GYRO','(A:PLANE HEADING DEGREES GYRO, Degrees) 360 /')
+bind('PLANE_PITCH_DEGREES','(A:PLANE PITCH DEGREES, Degrees) 180 / 0.5 +')
+bind('PLANE_BANK_DEGREES','(A:PLANE BANK DEGREES, Degrees) 360 / 0.5 +')
+for side in ('LEFT','RIGHT'):
+    bind('FC_WHEEL_'+side, f'(A:{side} WHEEL ROTATION ANGLE, Radians) 6.283185 /')
+selector('OHD_WSHIELD_WIPER_KNOB_ANGLE','WIPER',2)
+for i, blade in enumerate(['Q400_WIPER_ANGLE','Q400_WIPER_RIGHT_ANGLE'],1):
+    bind(blade, f'(A:ELECTRICAL MAIN BUS VOLTAGE:{i}, Volts) 18 > (L:BSB_Q4_WIPER, Number) 0 > and '
+         'if{ (E:ABSOLUTE TIME, Seconds) 6.283185 % (L:BSB_Q4_WIPER, Number) 4 * * cos -0.5 * 0.5 + } els{ 0 }')
+    bind(f'OHD_ENGSTART_IGN{i}_KNOB_SW', f'(A:TURB ENG IGNITION SWITCH:{i}, Bool)',
+         f'1 (>K:TURBINE_IGNITION_SWITCH_SET{i})',f'0 (>K:TURBINE_IGNITION_SWITCH_SET{i})')
+    bind(f'OBS_VHF{i}_PB',f'(A:COM RECEIVE:{i}, Bool)',f'(A:COM RECEIVE:{i}, Bool) ! (>K:COM{i}_RECEIVE_SELECT)')
+    toggle(f'MAIN_INDX{i}_DH_MDA_SW',f'MDA{i}')
+    for label,radio in [('VHF','COM'),('VOR','NAV'),('ADF','ADF')]:
+        if radio=='ADF' and i==2:
+            continue  # ADF2 is absent from this aircraft configuration.
+        prefix='ADF' if radio=='ADF' else f'{radio}{i}'
+        for key in ([f'OBS_{label}{i}_VOL_KNOB'] +
+                    (['RADIO1_ADF1_KNOB','RADIO2_ADF1_KNOB'] if radio=='ADF' else [])):
+            bind(key,f'(A:{radio} VOLUME:{i}, Percent Over 100)',
+                 f'1 (>K:{prefix}_VOLUME_INC)',f'1 (>K:{prefix}_VOLUME_DEC)')
+    bind(f'SIDE_PNL_FO_DEICE{i}_IND_ANGLE',f'(A:PROP DEICE SWITCH:{i}, Bool)')
+for key in ['OVH_GUARD_EXT_APU','OVH_GUARD_EXT_BGAFT','OVH_GUARD_EXT_BGFWD',
+            'PED_ALT_FTHR_ONE_GUARD','PED_ALT_FTHR_TWO_GUARD','Q400_ALT_LG_EXT_COVER',
+            'Q400_LG_DN_SEL_INH_GUARD','Q400_PITOT_ISOL_VALVE_GUARD','SPNL_FORWARD_OUTFLOW_VALVE_GUARD']:
+    toggle(key,key)
+bind('Q400_ALT_LG_EXT_HANDLE','(A:GEAR EMERGENCY HANDLE POSITION, Bool)',
+     '(L:BSB_Q4_Q400_ALT_LG_EXT_COVER, Bool) if{ 1 (>K:GEAR_EMERGENCY_HANDLE_TOGGLE) }')
+
 def apply(path):
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     xml = path.with_suffix('.xml')
@@ -197,7 +228,7 @@ def apply(path):
     required = {'FC_FLAPS_LEFT','FC_AILERON_RIGHT','FC_GEAR_NOSE'}
     required |= {'MAIN_GEAR_HANDLE_POS','OHD_ENG_START_BUTTON','Q400_POWER_LEVER_1'} if 'interior' in path.name else {'FC_RUDDER','FC_ELEVATOR_LEFT'}
     if 'interior' in path.name:
-        required.update(['PED_MFD1_MODE','PFD_MFD2_MODE','PED_ED_BRT','MAIN_STBY_QNH_KNOB_ANGLE'])
+        required.update(['lever_parking_brake','OHD_ENGSTART_IGN1_KNOB_SW','OHD_ENGSTART_IGN2_KNOB_SW','PED_MFD1_MODE','PFD_MFD2_MODE','PED_ED_BRT','MAIN_STBY_QNH_KNOB_ANGLE'])
         for i in (1,2):
             required.update([f'RADIO{i}_CENTRAL_KNOB',f'GS_CLK{i}_SELECTOR_POS',
                              f'MAIN_INDX{i}_DH_KNOB_ANGLE',f'MAIN_INDX{i}_SPDBUG_KNOB_ANGLE'])
