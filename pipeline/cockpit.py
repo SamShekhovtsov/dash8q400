@@ -81,7 +81,7 @@ def install(bind, toggle, selector):
         38:'GEAR_TEST',39:'GEAR_MUTE',40:'GEAR_CHECK',
         41:'CLOCK_RUN1',42:'CLOCK_RESET1',43:'CLOCK_RUN2',44:'CLOCK_RESET2',
         45:'CLOCK_MODE1',46:'CLOCK_MODE2',49:'FD_SOURCE',50:'AP_SYNC',
-        51:'VNAV_SHOW',52:'NAV_SIDE'
+        51:'VNAV_HIDE',52:'NAV_SIDE'
     }.items():
         toggle(f'MAINPANEL_PUSHBUTTONS_{number}',name)
     for number, name in {

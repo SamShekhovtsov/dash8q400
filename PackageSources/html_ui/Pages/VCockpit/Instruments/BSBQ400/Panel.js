@@ -134,12 +134,18 @@ class Q400Route {
         return item?.name||item?.runway||item?.legs?.[0]?.fixIcao?.slice(7).trim()||"UNNAMED";
     }
     guidance(read) {
-        const active=this.active;
+        let active=this.active;
+        if(!Number.isInteger(active) || active<0) {
+            const id=read("GPS WP NEXT ID","string");
+            const candidates=this.legs.map((leg,i)=>leg.id===id?i:-1).filter(i=>i>=0);
+            if(candidates.length!==1) return null;
+            active=candidates[0];
+        }
         if(!this.ready || this.direct || !Number.isInteger(active) || !this.legs[active] ||
            !read("GPS IS ACTIVE WAY POINT","bool") ||
            read("GPS WP NEXT ID","string")!==this.legs[active].id) return null;
         const gs=read("GPS GROUND SPEED","knots"), alt=read("INDICATED ALTITUDE","feet");
-        if(gs<30 || !Number.isFinite(alt)) return null;
+        if(!Number.isFinite(gs) || gs<30 || !Number.isFinite(alt)) return null;
         let nm=read("GPS WP DISTANCE","nautical miles");
         for(let j=active;j<this.legs.length;j++) {
             const leg=this.legs[j];
@@ -152,10 +158,31 @@ class Q400Route {
             if(target===undefined) continue;
             if(!Number.isFinite(nm)||nm<.05) return null;
             const delta=alt-target, slope=6076.12*Math.tan(this.angle*Math.PI/180);
-            return {id:leg.id,target,nm,vs:Math.round(-delta*gs/60/nm),
+            return {id:leg.id,index:j,active,target,nm,vs:Math.round(-delta*gs/60/nm),
                 tod:delta>0?nm-delta/slope:null, deviation:Math.round(delta-nm*slope)};
         }
         return null;
+    }
+    async loadVerticalSpeed(read,write) {
+        // Transfer a single computed rate into an already selected VS mode.
+        // Never engage AP, change altitude preselect or continually override the wheel.
+        const before=this.signature(), displayed=this.path;
+        this.ready=false;
+        await this.read();
+        if(this.signature()!==before) throw Error("PLAN CHANGED");
+        const path=this.guidance(read);
+        if(!path || !displayed || path.active!==displayed.active || path.index!==displayed.index || path.target!==displayed.target)
+            throw Error("CHECK ACTIVE LEG");
+        if(read("SIM ON GROUND","bool") || !read("AUTOPILOT MASTER","bool") ||
+           !read("AUTOPILOT VERTICAL HOLD","bool") || read("AUTOPILOT GLIDESLOPE ACTIVE","bool") ||
+           read("AUTOPILOT APPROACH HOLD","bool")) throw Error("CHECK AP MODE");
+        const selected=read("AUTOPILOT ALTITUDE LOCK VAR","feet");
+        if(!Number.isFinite(selected) || Math.abs(selected-path.target)>1) throw Error("CHECK ALT SEL");
+        const rate=Math.round(path.vs/100)*100;
+        if(!Number.isFinite(rate)||!rate||Math.abs(rate)>2500 || Math.abs(path.vs-displayed.vs)>100)
+            throw Error("CHECK RATE");
+        await write("K:AP_VS_VAR_SET_ENGLISH","feet per minute",rate);
+        return rate;
     }
     async key(side,key) {
         if(this.busy) return;
@@ -172,6 +199,12 @@ class Q400Route {
         if(/^[A-Z0-9]$/.test(key)) { if(s.entry.length<7) s.entry+=key; return; }
         this.busy=true;
         try {
+            if(key==="VS") {
+                const rate=await this.loadVerticalSpeed((k,u)=>SimVar.GetSimVarValue(k,u),
+                    (k,u,v)=>SimVar.SetSimVarValue(k,u,v));
+                s.status="VS SENT "+rate;
+                return;
+            }
             if(key==="SYNC") { await this.read(); s.status="SYNCED"; return; }
             if(!this.ready) throw Error("SYNC FIRST");
             if(key==="EXEC") {
@@ -261,7 +294,7 @@ class Q400Route {
     layout(side) {
         const s=this.sides[side];
         if(!s.keyboard && s.view==="PROC") return [["SID","STAR","APP","RWY"],["PREV","NEXT","TRANS","SEL"],["FPL","DROP","CLR","EXEC"]];
-        if(!s.keyboard && s.view==="VNAV") return [["UP","DN","TYPE","ALT"],["-","+","UNSET","FPL"],["SYNC","CLR","EXEC"]];
+        if(!s.keyboard && s.view==="VNAV") return [["UP","DN","TYPE","ALT"],["-","+","UNSET","FPL"],["SYNC","VS","CLR","EXEC"]];
         return s.keyboard?
             ["ABCDEF","GHIJKL","MNOPQR","STUVWX","YZ0123","456789"].map(row=>row.split("")).concat([["BS","CLR","DONE"]]):
             [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","PROC","VNAV"],["CLR","EXEC"]];
@@ -399,7 +432,13 @@ class BSBQ400Panel extends BaseInstrument {
         const systems=this.systems;
         if(Number(this.urlConfig.index)===4) c.clearRect(0,0,1024,1024);
         else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
-        if (!bus(1) && !bus(2)) return;
+        if (!bus(1) && !bus(2)) {
+            if(this.route && this.route.path) {
+                this.route.path=null;
+                SimVar.SetSimVarValue("L:BSB_Q4_VNAV_AVAILABLE","number",0);
+            }
+            return;
+        }
         const green = "#51ff86", cyan = "#56e5ff", amber = "#ffbe46";
         function text(value,x,y,size=21,color="white") {
             c.fillStyle=color;
@@ -537,6 +576,11 @@ class BSBQ400Panel extends BaseInstrument {
             }
             if(i===1) text("HUD",32,301,15,local("HUD_OFF")?"white":green);
             compass(191,394,99,i);
+            if(local("VNAV_AVAILABLE") && !local("VNAV_HIDE")) {
+                text("VNAV",48,389,15,magenta);
+                text(local("VNAV_TARGET"),48,409,16,magenta);
+                text(local("VNAV_RATE"),48,429,16,magenta);
+            }
             text("VS",348,443,16); text(round(read("VERTICAL SPEED","feet per minute")/10)*10,348,467,18,green);
             text("GS "+round(read("GPS GROUND SPEED","knots")),48,467,16);
         }
@@ -545,8 +589,8 @@ class BSBQ400Panel extends BaseInstrument {
             const page=local("PAGE_SYS"+i);
             if(local("SYS"+i) && page) {
                 const row=(name,value,n,color=green)=>{
-                    text(name,103,82+n*45,17);
-                    text(value,294,82+n*45,18,color);
+                    text(name,103,78+n*40,17);
+                    text(value,294,78+n*40,18,color);
                 };
                 if(page===1) {
                     text("FUEL  /  APU",200,32,22,cyan);
@@ -659,7 +703,8 @@ class BSBQ400Panel extends BaseInstrument {
             text("SAT "+round(read("AMBIENT TEMPERATURE","celsius"))+"°",334,434,18);
             text("FLAPS "+round(flaps),77,473,18);
             text(gear>99?"DOWN":gear<1?"UP":"TRANSIT",327,473,20,gear>99?green:amber);
-            if(local("LAMP_TEST")) text("TEST",200,473,22,amber);
+            if(local("GEAR_TEST")||local("GEAR_CHECK")||local("GEAR_VERIFY")) text("GEAR TEST",200,473,18,amber);
+            else if(local("LAMP_TEST")) text("TEST",200,473,22,amber);
             else if(local("FIRE_TEST")||read("ENG FIRE:1","bool")||read("ENG FIRE:2","bool")) text("FIRE",200,473,22,"red");
             else if(local("BAG_TEST")) text("BAG FIRE",200,473,18,"red");
             else if(local("STALL_TEST")||read("STALL WARNING","bool")) text("STALL",200,473,22,"red");
@@ -689,6 +734,15 @@ class BSBQ400Panel extends BaseInstrument {
         const route=this.route;
         if(route) {
             route.path=route.guidance(read);
+            if(now>=(this.nextPathUpdate||0)) {
+                this.nextPathUpdate=now+500;
+                const publish=(key,v)=>SimVar.SetSimVarValue("L:BSB_Q4_VNAV_"+key,"number",v);
+                publish("AVAILABLE",route.path?1:0);
+                if(route.path) {
+                    publish("RATE",route.path.vs);
+                    publish("TARGET",route.path.target);
+                }
+            }
             if(route.constraints.size && !route.busy && now>=(this.nextSync||0)) {
                 this.nextSync=now+5000;
                 route.busy=true;
@@ -761,12 +815,13 @@ class BSBQ400Panel extends BaseInstrument {
                 }
             }
             for(const y of [128,256,384]) line(0,y,400,y,cyan);
-            text("ADF1",100,292,24);
-            text(read("ADF ACTIVE FREQUENCY:1","KHz").toFixed(1),100,346,34,green);
+            text("ADF"+i,100,292,24);
+            text(read("ADF ACTIVE FREQUENCY:"+i,"KHz").toFixed(1),100,346,34,green);
             text("DME"+i,300,292,24);
             text(read("NAV HAS DME:"+i,"bool")?read("NAV DME:"+i,"nautical miles").toFixed(1):"---",300,346,33,green);
-            text("AUDIO",100,427,24);
+            text(local("RADIO"+i+"_NORM_EMER_SW")?"EMER":"AUDIO",100,427,24);
             text(read("COM TRANSMIT:1","bool")?"VHF1":read("COM TRANSMIT:2","bool")?"VHF2":"---",100,479,32,green);
+            if(local("RADIO"+i+"_HOT_MIC_SW")) text("HOT",100,506,20,amber);
             text("ATC",300,427,24);
             text(String(round(read("TRANSPONDER CODE:1"))).padStart(4,"0"),300,479,35,green);
         }
