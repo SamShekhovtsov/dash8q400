@@ -36,6 +36,24 @@ def generate(folder):
                 curve = ET.SubElement(sound,tag,SimVar=variable,Units=units,Index=str(index))
                 for fraction,value in zip([0,.55,1],values):
                     ET.SubElement(curve,'Point',SimValue=str(fraction*limit),Output=str(value))
+    # Non-musical warning loops. Smooth each pulse at both ends.
+    for slot, (key, hz, period, duration) in enumerate([
+            ('bell', 840, .5, .32), ('horn', 490, .25, .18), ('chime', 660, 1, .55)], 5):
+        name = 'q400_' + key
+        data = bytearray()
+        for i in range(48000):
+            t = (i / 48000) % period
+            envelope = max(0, min(1, t * 125, (duration - t) * 50))
+            if key != 'horn':
+                envelope *= math.exp(-6*t)
+            phase = math.tau*hz*t
+            data.extend(struct.pack('<h', round(8200*envelope*(math.sin(phase)+.25*math.sin(2*phase)))))
+        with wave.open(str(folder/(name+'.wav')), 'wb') as stream:
+            stream.setparams((1,2,48000,0,'NONE','not compressed'))
+            stream.writeframes(data)
+        sound = ET.SubElement(group, 'Sound', WwiseData='false', WwiseEvent=f'custom_sound_{slot:02}',
+                              FileName=name, Continuous='true', LocalVar='BSB_Q4_'+key.upper())
+        ET.SubElement(sound, 'Range', LowerBound='0.5')
     ET.indent(root)
     ET.ElementTree(root).write(folder/'sound.xml',encoding='utf-8',xml_declaration=True)
 

@@ -22,8 +22,9 @@ def install(bind, toggle, selector):
              f'1 (>K:TOGGLE_ALTERNATOR{i})')
         bind(f'OHD_FIRE_ENG{i}_PULL_HANDLE',f'(A:GENERAL ENG FUEL VALVE:{i}, Bool) !',
              f'1 (>K:TOGGLE_FUEL_VALVE_ENG{i})')
-        bind(f'OHD_FIRE_ENG{i}_EXTH_SW',f'(A:ENG FIRE:{i}, Bool)',
-             f'(A:GENERAL ENG FUEL VALVE:{i}, Bool) ! if{{ {i}{i} (>K:EXTINGUISH_ENGINE_FIRE) }}')
+        bind(f'OHD_FIRE_ENG{i}_EXTH_SW',f'(L:BSB_Q4_BOTTLE{i}, Bool)',
+             f'(A:GENERAL ENG FUEL VALVE:{i}, Bool) ! (L:BSB_Q4_BOTTLE{i}, Bool) ! and '
+             f'if{{ 1 (>L:BSB_Q4_BOTTLE{i}, Bool) {i}{i} (>K:EXTINGUISH_ENGINE_FIRE) }}')
         toggle(f'OHD_AIR_COND_PACKS{i}_SW',f'PACK_OFF{i}')
         selector(f'PED_{"CPT" if i==1 else "FO"}_WX_BRT_KNOB',f'WX_DIM{i}',10)
 

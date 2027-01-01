@@ -53,5 +53,14 @@
         <Point SimValue="100" Output="35" />
       </VolumeCurve>
     </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_05" FileName="q400_bell" Continuous="true" LocalVar="BSB_Q4_BELL">
+      <Range LowerBound="0.5" />
+    </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_06" FileName="q400_horn" Continuous="true" LocalVar="BSB_Q4_HORN">
+      <Range LowerBound="0.5" />
+    </Sound>
+    <Sound WwiseData="false" WwiseEvent="custom_sound_07" FileName="q400_chime" Continuous="true" LocalVar="BSB_Q4_CHIME">
+      <Range LowerBound="0.5" />
+    </Sound>
   </SimVarSounds>
 </SoundInfo>

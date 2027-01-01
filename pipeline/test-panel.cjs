@@ -242,6 +242,25 @@ function systemTests() {
     vars["ELECTRICAL MAIN BUS VOLTAGE:1"]=0;
     assert.deepEqual(tick(6),[29]);assert.equal(vars["L:BSB_Q4_PACK_ON1"],0);
     assert.equal(sys.records.length,5);
+    assert.equal(vars["L:BSB_Q4_CHIME"],1);
+    vars["ENG FIRE:1"]=1; vars["L:BSB_Q4_RADIO1_MASK"]=1;
+    vars["L:BSB_Q4_XFER"]=1;
+    tick(7);
+    assert.equal(vars["L:BSB_Q4_OXYGEN_PSI"],1799.75);
+    assert.equal(vars["L:BSB_Q4_XFER"],0);
+    assert.equal(vars["L:BSB_Q4_BELL"],1);
+    vars["L:BSB_Q4_WARN_ACK"]=1;
+    tick(8);
+    assert.equal(vars["L:BSB_Q4_BELL"],0);
+    assert(sys.WARN.active.includes("FIRE 1"));
+    vars["ENG FIRE:2"]=1; tick(9);
+    assert.equal(vars["L:BSB_Q4_BELL"],1);
+    vars["STALL WARNING"]=1; tick(10);
+    assert.equal(vars["L:BSB_Q4_HORN"],1);
+    assert.equal(vars["L:BSB_Q4_BELL"],0);
+    vars["ELECTRICAL MAIN BUS VOLTAGE:2"]=0; tick(11);
+    assert.equal(vars["L:BSB_Q4_HORN"],0);
+    console.log("Q400 fire, acknowledgement, mask and audio priority checks passed.");
     console.log("Q400 transfer, recorder and environmental checks passed.");
 }
 systemTests();

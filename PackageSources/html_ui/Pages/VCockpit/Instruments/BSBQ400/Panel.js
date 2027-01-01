@@ -18,9 +18,39 @@ class Q400Systems {
         const bus=i=>read("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18;
         const qty=side=>read("FUEL TANK "+side+" MAIN QUANTITY","gallons");
         const cap=side=>read("FUEL TANK "+side+" MAIN CAPACITY","gallons");
+        const powered=bus(1)||bus(2), airborne=!read("SIM ON GROUND","bool");
+        const high=read("PRESSURIZATION CABIN ALTITUDE","feet")>10000;
+        const stall=local("STALL_TEST")||read("STALL WARNING","bool");
+        const gear=local("GEAR_TEST") || (airborne && read("GEAR WARNING","bool") && !local("GEAR_MUTE"));
+        const fire=[1,2].filter(i=>read("ENG FIRE:"+i,"bool"));
+        const warnings=[...fire.map(i=>"FIRE "+i),local("FIRE_TEST")&&"FIRE TEST",
+            local("BAG_TEST")&&"BAG FIRE",stall&&"STALL",high&&"CAB ALT",gear&&"GEAR",
+            local("TO_TEST")&&"CONFIG"].filter(Boolean);
+        // Estimated crew bottle pressure. Mask selectors draw independently,
+        // including while the main buses are unpowered.
+        const masks=[1,2].filter(i=>local("RADIO"+i+"_MASK")).length;
+        this.oxygen=Math.max(0,(this.oxygen??(local("OXY_INIT")?local("OXYGEN_PSI"):1800))-dt*masks*.25);
+        if(!local("OXY_INIT")) put("OXY_INIT",1);
+        put("OXYGEN_PSI",this.oxygen);
+        const cautions=[!bus(1)&&"DC BUS 1",!bus(2)&&"DC BUS 2",
+            read("STRUCTURAL ICE PCT","percent")>1&&"ICE",
+            masks && this.oxygen<300 && "OXY LOW",local("FDR_OFF")&&"FDR OFF",
+            ...[1,2].map(i=>local("BOTTLE"+i)&&"BTL "+i+" USED")].filter(Boolean);
+        for(const [level,list] of [["WARN",warnings],["CAUT",cautions]]) {
+            const ack=local(level+"_ACK"), old=this[level];
+            const fresh=powered && list.some(k=>!old?.active.includes(k));
+            const latched=powered && list.length && (fresh || (old?.latched && old.ack===ack));
+            this[level]={active:powered?list:[],ack,latched:!!latched};
+            put("MASTER_"+level,latched?1:0);
+            if(level==="CAUT" && fresh) this.chimeEnd=clock+1;
+        }
+        const urgent=stall || gear;
+        put("HORN",powered && urgent?1:0);
+        put("BELL",!urgent && this.WARN.latched?1:0);
+        put("CHIME",!urgent && !this.WARN.latched && this.CAUT.latched && clock<this.chimeEnd?1:0);
         const dir=local("XFER");
         const from=dir<0?"RIGHT":"LEFT", to=dir<0?"LEFT":"RIGHT";
-        const enabled=dir!==0 && bus(dir<0?1:2) && qty(from)>3 && cap(to)>qty(to)+.05;
+        const enabled=!fire.length && dir!==0 && bus(dir<0?1:2) && qty(from)>3 && cap(to)>qty(to)+.05;
         const pumps=[29,30].map(n=>!!read("CIRCUIT SWITCH ON:"+n,"bool"));
         // Switch off the opposing pump and wait for readback before reversing.
         const desired=enabled?(dir<0?0:1):-1;
@@ -35,7 +65,7 @@ class Q400Systems {
         const ambient=read("AMBIENT TEMPERATURE","celsius");
         const apu=read("APU PCT RPM","percent")>95 && read("APU BLEED PRESSURE RECEIVED BY ENGINE:1","psi")>0;
         const air=[1,2].map(i=>bus(i) && !local("PACK_OFF"+i) && (apu ||
-            (!local("BLEED_CLOSED"+i) && read("BLEED AIR SOURCE CONTROL","Enum")!==1 &&
+            (!fire.includes(i) && !local("BLEED_CLOSED"+i) && read("BLEED AIR SOURCE CONTROL","Enum")!==1 &&
             read("GENERAL ENG COMBUSTION:"+i,"bool"))));
         const packs=air.filter(Boolean).length;
         for(let j=0;j<2;j++) {
@@ -853,6 +883,12 @@ class BSBQ400Panel extends BaseInstrument {
             if(ref) text(ref,25,28,15,cyan);
             const mda=local("MDA"+i);
             if(dh) text((mda?"MDA ":"DH ")+dh,54,275,16,cyan);
+            const level=systems?.WARN?.active.length?"WARN":"CAUT", alert=systems?.[level];
+            if(alert?.active.length) {
+                const color=level==="WARN"?"red":amber;
+                box(120,71,142,24,"black");
+                text((alert.latched?"* ":"")+alert.active[Math.floor(now/2000)%alert.active.length],191,89,17,color);
+            }
             if(local("ADC_TEST")||local("PFD_TEST")) text("DISPLAY TEST",191,115,22,amber);
             if(local("METRIC")) text(round(altitude*.3048)+" M",265,63,16,cyan);
             if(ra<2500) text("RA "+Math.max(0,round(ra)),191,242,18,dh && (mda?altitude:ra)<=dh?amber:"white");

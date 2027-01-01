@@ -86,6 +86,21 @@
       "category": "efb",
       "source": "html_ui/efb_ui/efb_apps/Q400/icon.svg",
       "compiled": "html_ui/efb_ui/efb_apps/Q400/icon.svg"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_bell.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_bell.wav"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_horn.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_horn.wav"
+    },
+    {
+      "category": "sound",
+      "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_chime.wav",
+      "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_chime.wav"
     }
   ]
 }
