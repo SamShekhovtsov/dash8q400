@@ -1,3 +1,125 @@
+// Both CDUs share one simulator route. Each side retains its own cursor and pending edit.
+class Q400Route {
+    constructor(call) {
+        this.call=call;
+        this.legs=[];
+        this.sides=[null,...[1,2].map(()=>({index:0,entry:"",status:"",pending:null}))];
+        this.busy=false;
+        this.ready=false;
+    }
+    async read() {
+        const plan=await this.call("GET_FLIGHTPLAN");
+        if(!plan || !Array.isArray(plan.waypoints)) throw Error("NO PLAN DATA");
+        this.legs=plan.waypoints.map(w=>({icao:w.icao||"",id:w.ident||String(w.icao||"").slice(7).trim()||"USER"}));
+        this.active=plan.activeWaypointIndex;
+        this.direct=!!plan.isDirectTo;
+        this.ready=true;
+        for(const s of this.sides.slice(1)) s.index=Math.min(s.index,Math.max(0,this.legs.length-1));
+    }
+    signature() { return JSON.stringify(this.legs); }
+    async key(side,key) {
+        if(this.busy) return;
+        const s=this.sides[side];
+        s.status="";
+        if(key==="CLR") { s.pending=null; s.entry=""; return; }
+        if(s.pending && key!=="EXEC") { s.status="EXEC OR CLR"; return; }
+        if(key==="UP" || key==="DN") {
+            s.index=Math.max(0,Math.min(this.legs.length-1,s.index+(key==="UP"?-1:1)));
+            return;
+        }
+        if(key==="BS") { s.entry=s.entry.slice(0,-1); return; }
+        if(/^[A-Z0-9]$/.test(key)) { if(s.entry.length<7) s.entry+=key; return; }
+        this.busy=true;
+        try {
+            if(key==="SYNC") { await this.read(); s.status="SYNCED"; return; }
+            if(!this.ready) throw Error("SYNC FIRST");
+            if(key==="EXEC") {
+                const p=s.pending;
+                if(!p) throw Error("NO MOD");
+                await this.read();
+                s.pending=null;
+                if(this.signature()!==p.before) throw Error("PLAN CHANGED");
+                this.ready=false;
+                await this.call(p.command,...p.args);
+                await this.read();
+                const confirmed=p.check(this.legs);
+                s.status=confirmed?"ACCEPTED":"CHECK PLAN";
+                if(confirmed) s.entry="";
+                return;
+            }
+            const n=s.index, total=this.legs.length, leg=this.legs[n];
+            const stage=(command,args,check,label)=>{
+                s.pending={command,args,check,label,before:this.signature()};
+            };
+            if(key==="DEL") {
+                if(!leg || n===0 || n===total-1) throw Error("ENROUTE ONLY");
+                stage("REMOVE_WAYPOINT",[n,true],legs=>legs.length===total-1,"DEL "+leg.id);
+                return;
+            }
+            if(key==="CXL") {
+                if(!this.direct) throw Error("NO DIRECT");
+                stage("CANCEL_DIRECT_TO",[],()=>!this.direct,"CANCEL DTO");
+                return;
+            }
+            if(!["FROM","TO","INS","DTO"].includes(key)) return;
+            let icao=leg?.icao;
+            const ident=s.entry;
+            if(ident) {
+                const found=await this.call("SEARCH_BY_IDENT",ident,0,100);
+                const matches=[...new Set(found.filter(v=>typeof v==="string" && v.slice(7).trim()===ident &&
+                    (!["FROM","TO"].includes(key) || v[0]==="A")))];
+                if(matches.length!==1) throw Error(matches.length?"DUPLICATE ID":"NOT FOUND");
+                icao=matches[0];
+            } else if(key!=="DTO" || !icao) throw Error("ENTER IDENT");
+            const label=key+" "+(ident||leg.id);
+            if(key==="DTO") stage("ACTIVATE_DIRECT_TO",[icao],()=>this.direct,label);
+            if(key==="FROM") stage("SET_ORIGIN",[icao,true],legs=>legs[0]?.icao===icao,label);
+            if(key==="TO") stage("SET_DESTINATION",[icao,true],legs=>legs[legs.length-1]?.icao===icao,label);
+            if(key==="INS") {
+                if(total<2 || !n) throw Error("SELECT BEFORE");
+                stage("ADD_WAYPOINT",[icao,n,true],legs=>legs.length===total+1 && legs[n].icao===icao,label);
+            }
+        } catch(e) {
+            s.status=String(e.message||"FMS ERROR").slice(0,17);
+        } finally { this.busy=false; }
+    }
+    layout(side) {
+        return this.sides[side].keyboard?
+            ["ABCDEF","GHIJKL","MNOPQR","STUVWX","YZ0123","456789"].map(row=>row.split("")).concat([["BS","CLR","DONE"]]):
+            [["UP","DN","SYNC","TYPE"],["FROM","TO","INS","DEL"],["DTO","CXL","CLR","EXEC"]];
+    }
+    press(side,x,y) {
+        const rows=this.layout(side), s=this.sides[side];
+        const top=s.keyboard?100:300;
+        if(y<top) return;
+        const row=rows[Math.floor((y-top)*rows.length/(510-top))];
+        const key=row?.[Math.floor(x*row.length/400)];
+        if(key==="TYPE" || key==="DONE") s.keyboard=key==="TYPE";
+        else if(key) return this.key(side,key);
+    }
+    draw(side,text,line,cyan,green,amber) {
+        const s=this.sides[side];
+        text("FPL "+side,200,40,32);
+        text(this.busy?"WAIT":s.status||s.pending?.label||s.entry||"-----",200,88,31,s.pending||s.status?amber:cyan);
+        if(!s.keyboard) {
+            if(!this.legs.length) text(this.ready?"EMPTY PLAN":"PRESS SYNC",200,205,31,cyan);
+            for(let k=-1;k<=1;k++) {
+                const j=s.index+k, leg=this.legs[j];
+                if(leg) text((k===0?"> ":"  ")+(j+1)+" "+leg.id+(j===this.active?" ACT":""),200,204+58*k,31,k? "white":green);
+            }
+        }
+        const rows=this.layout(side), top=s.keyboard?100:300;
+        rows.forEach((row,i)=>{
+            const h=(510-top)/rows.length, y=top+i*h;
+            line(0,y,400,y,cyan);
+            row.forEach((key,j)=>{
+                const x=j*400/row.length;
+                line(x,y,x,y+h,cyan);
+                text(key,x+200/row.length,y+h*.68,31,key==="EXEC"?green:cyan);
+            });
+        });
+    }
+}
 class BSBQ400Panel extends BaseInstrument {
     get templateID() { return "BSBQ400Panel"; }
     get guidanceKeys() {
@@ -23,7 +145,8 @@ class BSBQ400Panel extends BaseInstrument {
             if(!side || !powered(side)) return;
             const key="L:BSB_Q4_PAGE"+side;
             const page=SimVar.GetSimVarValue(key,"number");
-            return SimVar.SetSimVarValue(key,"number",(page+(x<(side===1?130:389)?2:1))%3);
+            if(page===3 && y>21) return this.route?.press(side,(x-(side===1?5:264))*400/(side===1?250:249),(y-2)*510/165);
+            return SimVar.SetSimVarValue(key,"number",(page+(x<(side===1?130:389)?3:1))%4);
         }
         if(y<593 || y>=695) return;
         for(const [side,left] of [[1,821],[2,620]]) {
@@ -38,6 +161,16 @@ class BSBQ400Panel extends BaseInstrument {
     }
     connectedCallback() {
         super.connectedCallback();
+        if(Number(this.urlConfig.index)===3 && !this.route) {
+            this.route=new Q400Route((name,...args)=>Promise.race([
+                Coherent.call(name,...args),
+                new Promise((_,reject)=>setTimeout(()=>reject(Error("SYNC TIMEOUT")),6000))
+            ]));
+            if(typeof RegisterViewListener==="function") {
+                this.facilities=RegisterViewListener("JS_LISTENER_FACILITY");
+                this.plans=RegisterViewListener("JS_LISTENER_FLIGHTPLAN",()=>this.route.key(1,"SYNC"));
+            }
+        }
         this.ctx = this.querySelector("canvas").getContext("2d");
         this.last = -Infinity;
         const canvas=this.ctx.canvas;
@@ -297,12 +430,18 @@ class BSBQ400Panel extends BaseInstrument {
                 screen(772,1,242,312,engines,"ED");
                 screen(843,589,178,178,()=>pfd(3));
         }
+        const route=this.route;
         function fms(i) {
             const field=(label,value,x,y)=>{
                 text(label,x,y,25,cyan); text(value,x,y+42,34,green);
             };
             const page=local("PAGE"+i);
             text("<",23,47,30,cyan); text(">",377,47,30,cyan);
+            if(page===3) {
+                if(route) route.draw(i,text,line,cyan,green,amber);
+                else text("FMS OFFLINE",200,205,31,amber);
+                return;
+            }
             if(page===1) {
                 text("POS "+i,200,47,32);
                 field("LAT",read("PLANE LATITUDE","degrees").toFixed(3),97,109);

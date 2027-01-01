@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const events=[];
-let Panel, now = 0, labels = [];
+let Route, Panel, now = 0, labels = [];
 const sim = new Map([
     ["ELECTRICAL MAIN BUS VOLTAGE:1",28],["ELECTRICAL MAIN BUS VOLTAGE:2",28],
     ["AIRSPEED INDICATED",137],["GPS IS ACTIVE WAY POINT",1],["GPS WP NEXT ID","FIX"],
@@ -15,7 +15,8 @@ const sim = new Map([
     ["TRANSPONDER CODE:1",435],["E:ZULU TIME",3661],["GPS WP ETE",182]
 ]);
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
-    "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8"), {
+    "../PackageSources/html_ui/Pages/VCockpit/Instruments/BSBQ400/Panel.js"),"utf8")+"\nexpose(Q400Route);", {
+    expose:cls=>Route=cls,
     BaseInstrument: class {Update() {}},
     performance: {now:()=>now},
     registerInstrument: (_,cls)=>Panel=cls,
@@ -83,3 +84,38 @@ control.urlConfig.index=2;
 control.input(174,209,0);
 assert.deepEqual(events,["K:COM_RADIO_FRACT_INC","K:NAV2_RADIO_WHOLE_DEC","K:COM2_RADIO_SWAP","K:AP_MASTER"]);
 console.log("Q400 display, split bus, route, alert and power cycle checks passed.");
+async function routeTests() {
+    const orig="A      CYVR",dest="A      KSEA",fix="WCA    YVR";
+    const plan={waypoints:[{icao:orig},{icao:dest}]};
+    const route=new Route(async(name,arg,n)=>{
+        switch(name) {
+            case "GET_FLIGHTPLAN": return plan;
+            case "SEARCH_BY_IDENT": return arg==="DUP"?["WCA    DUP","WUS    DUP"]:[orig,dest,fix];
+            case "ADD_WAYPOINT": plan.waypoints.splice(n,0,{icao:arg});return;
+            case "REMOVE_WAYPOINT": plan.waypoints.splice(arg,1);return;
+            case "ACTIVATE_DIRECT_TO":plan.isDirectTo=true;return;
+            case "CANCEL_DIRECT_TO":plan.isDirectTo=false;return;
+            case "SET_ORIGIN":plan.waypoints[0]={icao:arg};return;
+            case "SET_DESTINATION":plan.waypoints[plan.waypoints.length-1]={icao:arg};return;
+            default:throw Error(name);
+        }
+    });
+    const keys=async(...list)=>{for(const key of list) await route.key(1,key);};
+    await keys("SYNC","DN",..."DUP","INS");
+    assert.equal(route.sides[1].status,"DUPLICATE ID");
+    await keys("CLR",..."YVR","INS");
+    assert.equal(plan.waypoints.length,2);
+    await keys("EXEC");
+    assert.equal(route.legs[1].id,"YVR");
+    await keys("DTO","EXEC"); assert(route.direct);
+    await keys("CXL","EXEC"); assert(!route.direct);
+    await route.key(2,"DN"); await route.key(2,"DEL");
+    await keys("DEL","EXEC");assert.equal(plan.waypoints.length,2);
+    await route.key(2,"EXEC");assert.equal(route.sides[2].status,"PLAN CHANGED");
+    await keys(..."CYVR","TO","EXEC"); assert.equal(route.legs[1].icao,orig);
+    await keys(..."KSEA","FROM","EXEC"); assert.equal(route.legs[0].icao,dest);
+    route.press(1,360,324); route.press(1,30,118);
+    assert.equal(route.sides[1].entry,"A");
+    console.log("Q400 FMS route editing checks passed.");
+}
+routeTests().catch(e=>{console.error(e);process.exitCode=1;});
