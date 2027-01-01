@@ -19,7 +19,7 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     BaseInstrument: class {Update() {}},
     performance: {now:()=>now},
     registerInstrument: (_,cls)=>Panel=cls,
-    SimVar: {SetSimVarValue:key=>events.push(key),GetSimVarValue:key=>sim.get(key) ?? 0}
+    SimVar: {SetSimVarValue:(key,unit,value)=>key.startsWith("L:")?sim.set(key,value):events.push(key),GetSimVarValue:key=>sim.get(key) ?? 0}
 });
 function check(index,expected,absent=[]) {
     const p=new Panel();
@@ -57,6 +57,17 @@ sim.set("GPS IS ACTIVE WAY POINT",0);
 check(3,["NO ACTIVE LEG","NAV 2"],["FIX","NAV 1"]);
 const control=new Panel();
 control.urlConfig={index:3};
+control.input(200,40,0);
+assert(!sim.has("L:BSB_Q4_PAGE1"));
+control.input(480,40,0);
+check(3,["POS 2","TAS KT"],["NAV 2"]);
+control.input(480,40,0);
+check(3,["FUEL 2","---"]);
+sim.set("ENG FUEL FLOW PPH:1",500);
+sim.set("FUEL TOTAL QUANTITY WEIGHT",2500);
+check(3,["FUEL 2","5.0"]);
+control.input(300,40,0);
+check(3,["POS 2"]);
 control.input(845,610,0); // left bus is off
 control.input(672,610,-1);
 control.input(745,655,1);

@@ -15,7 +15,15 @@ class BSBQ400Panel extends BaseInstrument {
             for(const [,,cx,cy,event] of this.guidanceKeys)
                 if(Math.abs(x-cx)<30 && Math.abs(y-cy)<35) return send(event);
         }
-        if(sheet!==3 || y<593 || y>=695) return;
+        if(sheet!==3) return;
+        if(y>=2 && y<167 && !wheel) {
+            const side=x>=5 && x<255?1:x>=264 && x<513?2:0;
+            if(!side || !powered(side)) return;
+            const key="L:BSB_Q4_PAGE"+side;
+            const page=SimVar.GetSimVarValue(key,"number");
+            return SimVar.SetSimVarValue(key,"number",(page+(x<(side===1?130:389)?2:1))%3);
+        }
+        if(y<593 || y>=695) return;
         for(const [side,left] of [[1,821],[2,620]]) {
             if(!powered(side) || x<left || x>=left+200) continue;
             const i=x-left<100?1:2;
@@ -127,7 +135,7 @@ class BSBQ400Panel extends BaseInstrument {
                 if(x===0 && v<0) continue;
                 const edge=x?x:x+w;
                 line(edge,y,edge+(x?7:-7),y);
-                text(v,x+w/2+(x?3:-3),y+5,15);
+                if(Math.abs(y-148)>22) text(v,x+w/2+(x?3:-3),y+5,15);
             }
             box(x,133,w,30);
             text(round(value),x+w/2,155,x?18:23,green); c.restore();
@@ -187,7 +195,7 @@ class BSBQ400Panel extends BaseInstrument {
             text("GS "+round(read("GPS GROUND SPEED","knots")),48,467,16);
         }
         function mfd(i) {
-            const range=[5,10,20,40,80,160,320][local("RANGE"+i)];
+            const range=[5,10,20,40,80,160,320][local("RANGE"+i)] || 20;
             if(local("SYS"+i)) {
                 text("ELECTRICAL",200,32,22,cyan);
                 for(const e of [1,2]) {
@@ -204,15 +212,15 @@ class BSBQ400Panel extends BaseInstrument {
                 });
             } else {
                 text("NAV",44,29,20,green); text(range+" NM",349,29,18,cyan);
-                compass(200,201,137,i);
+                compass(200,201,120,i);
                 if(active) {
                     const distance=read("GPS WP DISTANCE","nautical miles");
                     const bearing=(read("GPS WP BEARING","degrees")-hdg)*deg;
                     const id=read("GPS WP NEXT ID","string");
                     text(id,132,29,18,magenta); text(distance.toFixed(1),246,29,18);
                     if(distance<=range) {
-                        const x=200+Math.sin(bearing)*distance*135/range, y=201-Math.cos(bearing)*distance*135/range;
-                        text("◇",x,y,22,magenta); text(id,x,y-16,15,magenta);
+                        const x=200+Math.sin(bearing)*distance*118/range, y=201-Math.cos(bearing)*distance*118/range;
+                        text("◇",x,y,22,magenta); text(id,x,y<120?y+20:y-16,15,magenta);
                     }
                 }
                 text("GS "+round(read("GPS GROUND SPEED","knots")),52,336,17);
@@ -245,8 +253,9 @@ class BSBQ400Panel extends BaseInstrument {
                     line(0,-r,0,6-r); c.rotate(27*deg);
                 }
                 c.rotate((270*Math.min(1,Math.max(0,v/scale))-297)*deg);
-                line(0,-r,0,-10,green,4); c.restore();
-                text(round(v),x,y+15,r>40?25:20,green);
+                line(0,-r,0,-r*.56,green,4); c.restore();
+                box(x-r*.68,y-6,r*1.36,25);
+                text(round(v),x,y+14,r>40?24:19,green);
             }
             for(const e of [1,2]) {
                 const x=e===1?131:269, edge=e===1?40:360;
@@ -287,8 +296,36 @@ class BSBQ400Panel extends BaseInstrument {
         }
         function fms(i) {
             const field=(label,value,x,y)=>{
-                text(label,x,y,22,cyan); text(value,x,y+37,30,green);
+                text(label,x,y,25,cyan); text(value,x,y+42,34,green);
             };
+            const page=local("PAGE"+i);
+            text("<",23,47,30,cyan); text(">",377,47,30,cyan);
+            if(page===1) {
+                text("POS "+i,200,47,32);
+                field("LAT",read("PLANE LATITUDE","degrees").toFixed(3),97,109);
+                field("LON",read("PLANE LONGITUDE","degrees").toFixed(3),301,109);
+                field("GS KT",round(read("GPS GROUND SPEED","knots")),97,209);
+                field("TAS KT",round(read("AIRSPEED TRUE","knots")),301,209);
+                field("WIND",heading(read("AMBIENT WIND DIRECTION","degrees"))+"°",97,309);
+                field("KT",round(read("AMBIENT WIND VELOCITY","knots")),301,309);
+                field("GPS ALT FT",round(read("GPS POSITION ALT","feet")),97,420);
+                field("SAT °C",round(read("AMBIENT TEMPERATURE","celsius")),301,420);
+                return;
+            }
+            if(page===2) {
+                text("FUEL "+i,200,47,32);
+                const fuel=read("FUEL TOTAL QUANTITY WEIGHT","pounds");
+                const flow=e=>read("ENG FUEL FLOW PPH:"+e,"pounds per hour");
+                const rate=flow(1)+flow(2);
+                field("LB",round(fuel),97,109);
+                field("LB/H",round(rate),301,109);
+                field("LEFT LB/H",round(flow(1)),97,209);
+                field("RIGHT LB/H",round(flow(2)),301,209);
+                field("HRS AT FLOW",rate>0?(fuel/rate).toFixed(1):"---",200,309);
+                const ete=read("GPS WP ETE","seconds");
+                field("EST LB AT NEXT",active && rate>0 && ete>0?round(fuel-rate*ete/3600):"---",200,420);
+                return;
+            }
             text("NAV "+i,200,47,32);
             if(active) {
                 field("FROM",read("GPS WP PREV ID","string")||"-----",93,109);

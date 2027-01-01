@@ -2,7 +2,18 @@
 
 Development sources for the BeyondSkyBlue aircraft. Use the dash8q400 profile of the BeyondSkyBlue continuous build service. The service checks out both Git commits, fingerprints the original aircraft, regenerates both animated models and validates their glTF resources. The model files in this checkout are historical authoring previews. The service replaces them in the isolated workspace.
 
-The SDK EFB API is bundled from the installed MSFS24 SDK during the build. The flight desk shows live mass, fuel, estimated endurance and configuration checks. The cockpit uses HTML instruments on four legacy UV sheets. The center displays show the active simulator GPS leg. There is no custom FMS route editor yet.
+The SDK EFB API is bundled from the installed MSFS24 SDK during the build. The flight desk shows live mass, fuel, estimated endurance and configuration checks. The cockpit uses three active HTML texture sheets. The fourth legacy sheet is blank pending identification of the HUD projection surface. There is no custom FMS route editor yet.
+
+## Cockpit checks in the simulator
+
+Run `node pipeline/test-panel.cjs` for the offline checks. These use synthetic SimVars and canvas calls. They do not test the simulator's material binding, mouse hit regions, physical alignment or flight dynamics.
+
+- Energize the DC buses. Verify the PFDs, MFDs, clocks, navigation and radio displays on their respective sides. The engine and standby displays should remain available with either side powered.
+- Change all three barometer settings independently. Verify the speed reference, decision height, heading, course, flight director, radio altitude and selected altitude against simulator values.
+- Change MFD mode to inspect electrical and gear status. The lower strips show control positions on the left and hydraulic pressures on the right. Test map range and individual dimmers.
+- Load a simulator flight plan. Check the active leg, then click the right or left half of either FMS display to cycle through navigation, position and fuel pages independently. Endurance and next-leg fuel estimates assume constant current flow and exclude reserves.
+- On each radio screen, use the wheel on the left or right half of a VHF or VOR cell for whole or fractional tuning. Click the cell to transfer standby to active. Check each simulator radio for the expected change.
+- Test AP, yaw damper, heading, NAV, ALT and VS on the guidance panel. Confirm actual mode changes in the simulator. Display clicks depend on cockpit UV hit testing and remain unverified in MSFS2024.
 
 The behavior generator binds matched MDL tracks after verifying the exported XML digest. It retains the original digest alongside the bound model digest. Use left click or wheel up to increase and right click or wheel down to decrease on two-direction controls. Select an engine before operating the starter. The simulated bus must be energized. Unmapped legacy functions remain under development.
 
