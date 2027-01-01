@@ -101,6 +101,46 @@
       "category": "sound",
       "source": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_chime.wav",
       "compiled": "SimObjects/Airplanes/beyondskyblue_dash8q400/common/sound/q400_chime.wav"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/Q400EFB.js",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/Q400EFB.js"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/Q400EFB.css",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/Q400EFB.css"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/instrument.html",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/instrument.html"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/instrument.js",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/instrument.js"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/q400.svg",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/q400.svg"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/brand.svg",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/brand.svg"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/fonts/NotoSans-Bold.ttf",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/fonts/NotoSans-Bold.ttf"
+    },
+    {
+      "category": "efb",
+      "source": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/fonts/NotoSans-Regular.ttf",
+      "compiled": "html_ui/Pages/VCockpit/Instruments/BeyondSkyBlue/Q400EFB/assets/fonts/NotoSans-Regular.ttf"
     }
   ]
 }

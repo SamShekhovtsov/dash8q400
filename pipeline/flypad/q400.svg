@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 500">
+<title>Dash 8 Q400</title>
+<g stroke="#75ccef" stroke-width="2" fill="#25405c" stroke-linejoin="round">
+<path d="M202 182L12 221V245L202 233M238 182L428 221V245L238 233"/>
+<path d="M208 419L126 444V457L215 450H225L314 457V444L232 419"/>
+<path d="M220 12Q199 23 202 81V359L216 467H224L238 359V81Q241 23 220 12Z"/>
+<path d="M220 361V482M206 54Q220 43 234 54L234 64Q220 56 206 64Z"/>
+<g id="engine"><path d="M128 142Q115 153 117 177V243L128 273L139 243V177Q141 153 128 142Z"/><path d="M95 159H161" stroke-width="4"/></g>
+<use href="#engine" x="184"/>
+</g></svg>

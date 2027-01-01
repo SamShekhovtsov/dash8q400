@@ -384,3 +384,29 @@ async function profileRun(gs,lag,climb) {
 (async()=>{for(const gs of [120,180,240])for(const lag of [2,5])for(const up of [false,true])await profileRun(gs,lag,up)
  console.log("Q400 12 variable-speed VNAV profile simulations passed.");
 })().catch(e=>{console.error(e);process.exitCode=1;});
+async function dispatchTests() {
+    const waypoints=[];
+    const route=new Route(async(key,arg,n)=>{
+        switch(key) {
+            case "GET_FLIGHTPLAN":return {waypoints};
+            case "SEARCH_BY_IDENT":return arg==="DUP"?["WUS    DUP","WCA    DUP"]:[(arg.length===4?"A      ":"WCA    ")+arg];
+            case "SET_ORIGIN": case "SET_DESTINATION":waypoints.push({icao:arg});break;
+            case "ADD_WAYPOINT":waypoints.splice(n,0,{icao:arg});break;
+            default:assert.fail(key);
+        }
+    });
+    const request={kind:"sync-ofp",time:Date.now(),origin:"CYVR",destination:"KSEA",fixes:["DUP"]};
+    const read=k=>k==="ELECTRICAL MAIN BUS VOLTAGE:1"?28:["SIM ON GROUND","BRAKE PARKING POSITION"].includes(k)?1:0;
+    await assert.rejects(route.importDispatch(request,()=>0),/Park/);
+    await assert.rejects(route.importDispatch(request,read),/Resolve/);
+    assert.equal(waypoints.length,0);
+    request.fixes=["CYVR","YVR","TOD","KSEA"];
+    await route.importDispatch(request,read);
+    await route.importDispatch(request,read);
+    assert.equal(waypoints.length,3);
+    assert.equal(route.legs[1].id,"YVR");
+    request.destination="KPDX";
+    await assert.rejects(route.importDispatch(request,read),/retained/);
+    console.log("Q400 flyPad dispatch preflight, ambiguous fix and route readback checks passed.");
+}
+dispatchTests().catch(e=>{console.error(e);process.exitCode=1;});

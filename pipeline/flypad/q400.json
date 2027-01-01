@@ -1,0 +1,164 @@
+{
+  "id": "beyondskyblue-dash8q400",
+  "name": "BeyondSkyBlue Dash 8 Q400",
+  "icao": "DH8D",
+  "dataMode": "simulation-estimates",
+  "notice": "SIMULATION ONLY: estimated cabin, loading, CG and performance data. See Data Sources for every assumption.",
+  "weightsLb": {
+    "empty": 37438,
+    "ramp": 66000,
+    "takeoff": 66000,
+    "landing": 62000,
+    "zeroFuel": 58000
+  },
+  "cg": {
+    "forwardPercentMac": 15,
+    "aftPercentMac": 39,
+    "emptyPositionFt": [
+      0,
+      0,
+      0.25
+    ],
+    "macMetres": 2.4,
+    "envelopeModel": "estimated-constant-limits"
+  },
+  "cabin": {
+    "passengerSeats": 80,
+    "defaultPassengerKg": 84,
+    "defaultBagKg": 15,
+    "maximumPassengerKg": 150,
+    "flightCrewLb": [
+      190,
+      190
+    ],
+    "cabinCrewLb": 160,
+    "cabinCrewStationIndex": 8,
+    "rows": [
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD",
+      "ABCD"
+    ],
+    "zones": [
+      {
+        "id": "Rows 1-5",
+        "seatCount": 20,
+        "stationIndex": 2,
+        "positionFt": [
+          19.3,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "Rows 6-10",
+        "seatCount": 20,
+        "stationIndex": 3,
+        "positionFt": [
+          6.42,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "Rows 11-16",
+        "seatCount": 24,
+        "stationIndex": 4,
+        "positionFt": [
+          -7,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "Rows 17-20",
+        "seatCount": 16,
+        "stationIndex": 5,
+        "positionFt": [
+          -18.42,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "baggage": {
+    "stationIndex": 6,
+    "maxLb": 4000,
+    "positionFt": [
+      29.04,
+      0,
+      -1
+    ],
+    "volumeM3": 12
+  },
+  "fuel": {
+    "tanks": [
+      {
+        "id": "left",
+        "capacityUsGal": 874
+      },
+      {
+        "id": "right",
+        "capacityUsGal": 874
+      }
+    ],
+    "referenceLbPerUsGal": 6.7,
+    "maxImbalanceUsGal": 25,
+    "refuelUsGalPerMinute": 60,
+    "unusableAccounting": "included-in-estimated-empty-weight"
+  },
+  "tablet": {
+    "busIndex": 1,
+    "backupBusIndex": 2,
+    "minimumVoltage": 20,
+    "batteryMinutes": 120,
+    "chargeMinutes": 90,
+    "brightnessDefault": 70,
+    "brightnessLvar": "BSB_EFB_BRIGHTNESS",
+    "visibleLvar": "BSB_EFB_VISIBLE"
+  },
+  "loading": {
+    "boardingPassengersPerMinute": 12,
+    "deboardingPassengersPerMinute": 15,
+    "groundSpeedLimitKnots": 0.5
+  },
+  "performance": {
+    "model": "estimated-analytic-not-AFM",
+    "referenceWeightLb": 66000,
+    "takeoffDistanceMetres": 1500,
+    "landingDistanceMetres": 1350,
+    "referenceVrKnots": 125,
+    "referenceV2Knots": 130,
+    "referenceVrefKnots": 125,
+    "takeoffFlapsDegrees": 15,
+    "landingFlapsDegrees": 35,
+    "densityAltitudeFactorPer1000Ft": 0.1,
+    "wetRunwayFactor": 1.15,
+    "climbFeetPerMinute": 1000
+  },
+  "assumptions": [
+    {
+      "id": "performance",
+      "status": "estimated",
+      "fields": "weightsLb, cabin, fuel, cg, performance, baggage",
+      "valueBasis": "Simulation only. Empty mass, gross limit, station arms, CG limits and tank capacities follow the Q400 flight_model.cfg. 80 seats inferred from twenty row labels. Crew mass, 40/60 baggage split, landing and zero fuel limits, MAC, service rates and performance are development estimates, not approved flight data."
+    }
+  ]
+}

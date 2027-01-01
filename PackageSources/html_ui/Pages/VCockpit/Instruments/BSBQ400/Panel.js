@@ -101,6 +101,74 @@ class Q400Route {
         this.busy=false;
         this.ready=false;
     }
+    async importDispatch(req,read) {
+        const ground=()=>read("SIM ON GROUND","bool") && read("BRAKE PARKING POSITION","bool") &&
+            read("GPS GROUND SPEED","knots")<.5 && !read("AUTOPILOT MASTER","bool") &&
+            [1,2].some(i=>read("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18);
+        if(!ground() || this.hold || this.coupled) throw Error("Park and release guidance before import");
+        if(req.kind!=="sync-ofp" || ![req.origin,req.destination].every(x=>/^[A-Z0-9]{3,4}$/.test(x)) ||
+           !Array.isArray(req.fixes) || req.fixes.length>150) throw Error("Check SimBrief navlog");
+        const fixes=req.fixes.filter(x=>![req.origin,req.destination,"TOC","TOD","T/C","T/D"].includes(x));
+        const ids=[req.origin,...fixes,req.destination];
+        await this.read();
+        const same=()=>this.legs.length===ids.length && this.legs.every((l,i)=>l.id===ids[i]);
+        if(this.direct) throw Error("Cancel direct-to before sync");
+        if(same()) return;
+        if(this.legs.length && !(this.legs.length===2 && this.legs[0].id===req.origin &&
+            this.legs[1].id===req.destination)) throw Error("Existing route retained. Check flight plan.");
+        const signature=this.signature(), resolved=[];
+        for(const [i,id] of ids.entries()) {
+            if(!/^[A-Z0-9]{1,7}$/.test(id)) throw Error("Unsupported fix "+id);
+            const airport=i===0 || i===ids.length-1;
+            const matches=[...new Set((await this.call("SEARCH_BY_IDENT",id,0,100))
+                .filter(x=>x.slice(7).trim()===id && (airport?x[0]==="A":x[0]!=="A")))];
+            if(matches.length!==1) throw Error("Resolve "+id+" manually");
+            resolved.push(matches[0]);
+        }
+        await this.read();
+        if(signature!==this.signature() || this.direct) throw Error("Plan changed during import");
+        const expected=this.legs.map(l=>l.icao.trimEnd());
+        const apply=async(command,index,at)=>{
+            if(!ground() || Date.now()-req.time>55000 || this.direct) throw Error("Sync stopped. Check route.");
+            expected.splice(at,0,resolved[index].trimEnd());
+            this.ready=false;
+            if(command==="ADD_WAYPOINT") await this.call(command,resolved[index],at,true);
+            else await this.call(command,resolved[index],true);
+            await this.read();
+            if(expected.length!==this.legs.length || this.legs.some((l,i)=>l.icao.trimEnd()!==expected[i]))
+                throw Error("Route readback mismatch. Check partial import.");
+        };
+        if(!this.legs.length) {
+            await apply("SET_ORIGIN",0,0);
+            await apply("SET_DESTINATION",ids.length-1,1);
+        }
+        for(let i=1;i<ids.length-1;i++) await apply("ADD_WAYPOINT",i,i);
+        if(!same()) throw Error("Check imported route");
+    }
+    flyPad(read) {
+        if(typeof GetStoredData!=="function" || typeof SetStoredData!=="function") return;
+        const prefix="BSB_DH8D_UNS1_V1_", time=Date.now();
+        if(!this.session) this.session=time.toString(36)+"-"+Math.random().toString(36).slice(2);
+        const session=this.session;
+        const publish=(key,data)=>SetStoredData(prefix+key,JSON.stringify({session,time,...data}));
+        publish("HEARTBEAT",{busy:this.busy,navSource:"MSFS"});
+        if(this.ready) publish("STATE",{origin:this.legs[0]?.id||"",destination:this.legs[this.legs.length-1]?.id||"",
+            originRunway:"",destinationRunway:"",sid:"",star:"",approach:"",waypoints:this.legs.map(l=>l.id),
+            activeIdent:read("GPS WP NEXT ID","string"),isDirectTo:this.direct,cruiseAltFt:null,
+            vnavTargetAltFt:this.path?.target??null,vnavTodNm:this.path?.tod??null,
+            navSource:"MSFS",navCycle:"",navRevision:"",dispatchId:"",units:"imperial"});
+        if(this.busy) return;
+        let req;
+        try { req=JSON.parse(GetStoredData(prefix+"REQUEST")||"null"); } catch { return; }
+        if(!req?.id || req.session!==session || !Number.isFinite(req.time) ||
+           Math.abs(time-req.time)>5000 || req.id===this.lastRequest) return;
+        this.lastRequest=req.id;
+        this.busy=true;
+        const reply=(state,message)=>publish("ACK",{id:req.id,state,message,
+            warnings:["Confirm SID, STAR and approach separately"]});
+        this.importDispatch(req,read).then(()=>reply("loaded","Q400 enroute flight plan verified"),
+            e=>reply("error",String(e.message))).finally(()=>{this.busy=false;});
+    }
     async read() {
         const plan=await this.call("GET_FLIGHTPLAN");
         if(!plan || !Array.isArray(plan.waypoints)) throw Error("NO PLAN DATA");
@@ -1122,6 +1190,7 @@ class BSBQ400Panel extends BaseInstrument {
             route.track(now,read,(...args)=>SimVar.SetSimVarValue(...args));
             if(now>=(this.nextPathUpdate||0)) {
                 this.nextPathUpdate=now+500;
+                route.flyPad(read);
                 const publish=(key,v)=>SimVar.SetSimVarValue("L:BSB_Q4_VNAV_"+key,"number",v);
                 publish("COUPLED",route.coupled?1:0);
                 publish("AVAILABLE",route.path?1:0);
@@ -1130,7 +1199,7 @@ class BSBQ400Panel extends BaseInstrument {
                     publish("TARGET",route.path.target);
                 }
             }
-            if((route.constraints.size || route.hold) && !route.busy && now>=(this.nextSync||0)) {
+            if((route.session || route.constraints.size || route.hold) && !route.busy && now>=(this.nextSync||0)) {
                 this.nextSync=now+5000;
                 route.busy=true;
                 route.read().catch(()=>{route.ready=false;}).finally(()=>{route.busy=false;});
