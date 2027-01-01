@@ -161,6 +161,8 @@ def apply(path):
     print(path.name, len(used), 'control groups,',len(behaviors.findall('Component')), 'bound clips')
 
 if __name__ == '__main__':
+    from airframe import prepare
     folder = Path(__file__).resolve().parents[1]/'PackageSources/SimObjects/Airplanes/beyondskyblue_dash8q400/common/model'
     for kind in ('exterior','interior'):
+        prepare(folder/f'dash8q400_{kind}.gltf')
         apply(folder/f'dash8q400_{kind}.gltf')

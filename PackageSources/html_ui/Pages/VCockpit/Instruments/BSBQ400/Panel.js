@@ -11,6 +11,8 @@ class BSBQ400Panel extends BaseInstrument {
         const powered=i=>SimVar.GetSimVarValue("ELECTRICAL MAIN BUS VOLTAGE:"+i,"volts")>=18;
         const send=k=>SimVar.SetSimVarValue("K:"+k,"number",1);
         const sheet=Number(this.urlConfig.index);
+        if(sheet===1 && x<69 && y>=276 && y<320 && powered(1) && !wheel)
+            return SimVar.SetSimVarValue("L:BSB_Q4_HUD_OFF","number",SimVar.GetSimVarValue("L:BSB_Q4_HUD_OFF","number")?0:1);
         if(sheet===2 && !wheel && (powered(1)||powered(2))) {
             for(const [,,cx,cy,event] of this.guidanceKeys)
                 if(Math.abs(x-cx)<30 && Math.abs(y-cy)<35) return send(event);
@@ -56,9 +58,9 @@ class BSBQ400Panel extends BaseInstrument {
         if (!c || now - this.last < 50) return;
         this.last = now;
         const read = (name, unit="number") => SimVar.GetSimVarValue(name, unit);
-        c.fillStyle = "black";
-        c.fillRect(0,0,1024,1024);
-        if (Number(this.urlConfig.index)===4 || (!bus(1) && !bus(2))) return;
+        if(Number(this.urlConfig.index)===4) c.clearRect(0,0,1024,1024);
+        else { c.fillStyle="black"; c.fillRect(0,0,1024,1024); }
+        if (!bus(1) && !bus(2)) return;
         const green = "#51ff86", cyan = "#56e5ff", amber = "#ffbe46";
         function text(value,x,y,size=21,color="white") {
             c.fillStyle=color;
@@ -190,6 +192,7 @@ class BSBQ400Panel extends BaseInstrument {
                 for(const y of [76,112,148,184,220]) box(301,y-2,5,4,"white");
                 text("◆",303,154+clamp(read("NAV GSI:"+i)/119,1)*72,18,green);
             }
+            if(i===1) text("HUD",32,301,15,local("HUD_OFF")?"white":green);
             compass(191,394,99,i);
             text("VS",348,443,16); text(round(read("VERTICAL SPEED","feet per minute")/10)*10,348,467,18,green);
             text("GS "+round(read("GPS GROUND SPEED","knots")),48,467,16);
@@ -370,7 +373,55 @@ class BSBQ400Panel extends BaseInstrument {
                 if(read("AUTOPILOT "+key,"bool")) box(x-19,y-25,38,6,green);
             }
         }
+        function hud() {
+            if(!bus(1) || local("HUD_OFF")) return;
+            const ink="#69ff7c", pitch=read("PLANE PITCH DEGREES","degrees");
+            const bank=read("PLANE BANK DEGREES","radians");
+            const gs=read("GPS GROUND SPEED","knots"), vs=read("VERTICAL SPEED","feet per minute");
+            const fy=512/Math.tan(13.3*deg), fx=512/Math.tan(16.22*deg);
+            c.save(); c.beginPath(); c.rect(190,170,644,690); c.clip();
+            c.translate(512,512); c.rotate(bank);
+            for(let n=-85;n<=85;n+=5) {
+                if(Math.abs(n+pitch)>18) continue;
+                const y=-fy*Math.tan((n+pitch)*deg);
+                for(const sign of [-1,1]) {
+                    if(n<0) {
+                        for(let j=50;j<155;j+=30) line(sign*j,y,sign*(j+16),y,ink,4);
+                    } else line(sign*50,y,sign*(n?165:330),y,ink,4);
+                    if(n) text(Math.abs(n),sign*198,y+10,29,ink);
+                }
+            }
+            if(gs>30) {
+                const drift=(read("GPS GROUND MAGNETIC TRACK","degrees")-hdg+540)%360-180;
+                const angle=Math.atan2(vs,gs*101.269);
+                if(Math.abs(drift)<16) {
+                    const x=fx*Math.tan(drift*deg), y=-fy*Math.tan(pitch*deg+angle);
+                    c.beginPath(); c.arc(x,y,21,0,Math.PI*2); c.strokeStyle=ink; c.lineWidth=4; c.stroke();
+                    line(x-59,y,x-21,y,ink,4); line(x+21,y,x+59,y,ink,4); line(x,y-21,x,y-44,ink,4);
+                }
+            }
+            c.restore();
+            for(const s of [-1,1]) {
+                line(512+s*70,512,512+s*20,512,ink,5);
+                line(512+s*20,512,512,529,ink,5);
+            }
+            text("IAS",104,454,28,ink); text(round(speed),104,520,53,ink);
+            text("ALT",917,454,28,ink); text(round(alt),917,520,43,ink);
+            text("VS "+round(vs/10)*10,882,603,31,ink);
+            text(heading(hdg)+"°",512,85,50,ink);
+            for(let a=-10;a<=10;a++) {
+                const n=round(hdg)+a,x=512+(n-hdg)*fx*deg;
+                line(x,113,x,n%5?123:138,ink,3);
+                if(n%5===0) text(heading(n),x,166,27,ink);
+            }
+            if(ra<2500) text("RA "+Math.max(0,round(ra)),512,928,38,ink);
+            if(read("STALL WARNING","bool")) text("STALL",512,285,60,ink);
+            if(read("AUTOPILOT MASTER","bool")) text("AP",123,270,36,ink);
+        }
         switch (Number(this.urlConfig.index)) {
+            case 4:
+                hud();
+                break;
             case 1:
                 primary();
                 break;

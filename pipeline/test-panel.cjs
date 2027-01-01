@@ -48,7 +48,13 @@ function check(index,expected,absent=[]) {
 check(1,["137","1020","850","DOWN","12340","12350","12360","1013 HPA","1002 HPA","01:01","STBY"]);
 check(2,["AP","HDG","VS"],["ENGINE"]);
 check(3,["NAV 1","NAV 2","FIX","3:02","121.500","112.75","0435"]);
+check(4,["12340","137","IAS","ALT"]);
+const hud=new Panel();
+hud.urlConfig={index:1};
+hud.input(32,300,0);
 check(4,[],["12340"]);
+hud.input(32,300,0);
+check(4,["12340"]);
 sim.set("ELECTRICAL MAIN BUS VOLTAGE:1",17);
 sim.set("L:BSB_Q4_SYS2",1);
 sim.set("STALL WARNING",1);
